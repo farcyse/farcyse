@@ -322,9 +322,11 @@ const step = Effect.fnUntraced(function* (state: State, event: Event) {
         events,
       ] as const
     case "tool-input-start": {
-      if (!event.id || !event.toolName) return [state, events] as const
+      if (!event.id || !event.toolName || state.tools[event.id]) return [state, events] as const
+      const lifecycle = Lifecycle.stepStart(state.lifecycle, events)
+      events.push(LLMEvent.toolInputStart({ id: event.id, name: event.toolName }))
       return [
-        { ...state, tools: ToolStream.start(state.tools, event.id, { id: event.id, name: event.toolName }) },
+        { ...state, lifecycle, tools: ToolStream.start(state.tools, event.id, { id: event.id, name: event.toolName }) },
         events,
       ] as const
     }

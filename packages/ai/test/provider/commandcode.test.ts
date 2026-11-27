@@ -162,6 +162,11 @@ it.effect("Command Code assembles streamed tool input", () =>
     expect(response.toolCalls).toHaveLength(1)
     expect(response.toolCalls[0]).toMatchObject({ id: "call_00", name: "list_files", input: { path: "/tmp" } })
     expect(response.finishReason).toMatchObject({ normalized: "tool-calls" })
+    expect(
+      response.events
+        .filter((event) => event.type.startsWith("tool-input") || event.type === "tool-call")
+        .map((event) => event.type),
+    ).toEqual(["tool-input-start", "tool-input-delta", "tool-input-delta", "tool-input-end", "tool-call"])
   }),
 )
 
