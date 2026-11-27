@@ -1,0 +1,16 @@
+FROM kalilinux/kali-rolling
+
+ENV VIRTUAL_ENV=/opt/ctf-venv
+ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    tmux bash ca-certificates curl wget git jq file binutils coreutils netcat-traditional nmap \
+    ffuf sqlmap python3 python3-venv libimage-exiftool-perl binwalk gdb strace ltrace tshark \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv "$VIRTUAL_ENV" \
+    && "$VIRTUAL_ENV/bin/python" -m pip install --no-cache-dir pwntools pycryptodome requests \
+    && useradd --create-home --uid 1000 analyst
+COPY kali_tmux.py /opt/farcyse/kali_tmux.py
+USER analyst
+WORKDIR /workspace
+CMD ["sh", "-ec", "tmux new-session -d -s farcyse bash && exec tmux wait-for farcyse-shutdown"]

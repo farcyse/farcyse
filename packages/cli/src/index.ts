@@ -34,7 +34,7 @@ process.env.no_proxy = noProxy
 
 ensurePluginRuntime()
 
-if (process.env.OPENCODE_SSH_ASKPASS_PORT) {
+if (process.env.FARCYSE_SSH_ASKPASS_PORT) {
   const { askpass } = await import("./ssh-askpass")
   process.exit(await Effect.runPromise(askpass.pipe(Effect.provide(NodeServices.layer))))
 }
@@ -50,6 +50,7 @@ const loggedArgs = args.map((arg, index) => (index < kept ? arg : "<redacted>"))
 
 const Handlers = Runtime.handlers(Commands, {
   $: () => import("./commands/handlers/default"),
+  init: () => import("./commands/handlers/init"),
   upgrade: () => import("./commands/handlers/upgrade"),
   uninstall: () => import("./commands/handlers/uninstall"),
   acp: () => import("./commands/handlers/acp"),
@@ -150,12 +151,12 @@ Effect.gen(function* () {
   ),
   Effect.annotateLogs({ role: "cli" }),
   Effect.provide(Config.layer),
-  Effect.provide(Updater.layer),
+  Effect.provide(Updater.privateDistributionLayer),
   Effect.provide(
     LayerNode.compile(LayerNode.group([Global.node, AppProcess.node, Npm.node, EffectFlock.node]), {
       replacements: [
         Global.node.replace(
-          Global.layerWith(process.env.OPENCODE_CONFIG_DIR ? { config: process.env.OPENCODE_CONFIG_DIR } : {}),
+          Global.layerWith(process.env.FARCYSE_CONFIG_DIR ? { config: process.env.FARCYSE_CONFIG_DIR } : {}),
         ),
       ],
     }),
@@ -164,7 +165,7 @@ Effect.gen(function* () {
     Observability.layer({
       endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
       headers: process.env.OTEL_EXPORTER_OTLP_HEADERS,
-      client: process.env.OPENCODE_CLIENT ?? OPENCODE_ARTIFACT,
+      client: process.env.FARCYSE_CLIENT ?? OPENCODE_ARTIFACT,
       version: OPENCODE_VERSION,
       channel: OPENCODE_CHANNEL,
     }),

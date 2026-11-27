@@ -69,13 +69,13 @@ const LoginParams = {
   ),
 }
 
-const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : "opencode", {
-  description: "OpenCode command line interface",
+const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : "farcyse", {
+  description: "FarCyse command line interface",
   params: {
     ...ServerParams,
     ...PermissionParams,
     directory: Argument.String("directory").pipe(
-      Argument.withDescription("Directory to start OpenCode in"),
+      Argument.withDescription("Directory to start FarCyse in"),
       Argument.optional,
     ),
     continue: Flag.Boolean("continue").pipe(
@@ -91,8 +91,17 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
     prompt: Flag.String("prompt").pipe(Flag.withDescription("Prompt to use"), Flag.optional),
   },
   commands: [
+    Spec.make("init", {
+      description: "Create a FarCyse project in the current directory",
+      params: {
+        force: Flag.Boolean("force").pipe(
+          Flag.withDescription("Replace existing project template files"),
+          Flag.withDefault(false),
+        ),
+      },
+    }),
     Spec.make("upgrade", {
-      description: "Upgrade OpenCode to the latest or a specific version",
+      description: "Show how to upgrade FarCyse from npm",
       aliases: ["update"],
       params: {
         target: Argument.String("target").pipe(
@@ -107,7 +116,7 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       },
     }),
     Spec.make("uninstall", {
-      description: "Uninstall OpenCode, keeping session data, configuration, and state",
+      description: "Uninstall FarCyse, keeping session data, configuration, and state",
       params: {
         dryRun: Flag.Boolean("dry-run").pipe(
           Flag.withDescription("Show what would be removed without removing"),
@@ -417,7 +426,7 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       },
     }),
     Spec.make("run", {
-      description: "Run OpenCode with a message",
+      description: "Run FarCyse with a message",
       globalFlags: ServerFlags,
       params: {
         message: Argument.String("message").pipe(

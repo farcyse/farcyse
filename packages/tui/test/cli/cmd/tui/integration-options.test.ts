@@ -38,7 +38,7 @@ describe("integrationOptions", () => {
         integration({
           id: "opencode-go",
           name: "OpenCode Go",
-          connections: [{ type: "env", name: "OPENCODE_API_KEY" }],
+          connections: [{ type: "env", name: "FARCYSE_API_KEY" }],
         }),
       ]).map((item) => item.id),
     ).toEqual(["opencode"])
@@ -46,7 +46,7 @@ describe("integrationOptions", () => {
 })
 
 describe("connectMethods", () => {
-  test("offers key and OAuth methods but not environment discovery", () => {
+  test("offers key, OAuth, and external methods but not environment discovery", () => {
     expect(
       connectMethods(
         integration({
@@ -56,10 +56,23 @@ describe("connectMethods", () => {
             { type: "env", names: ["EXAMPLE_KEY"] },
             { type: "key", label: "API key" },
             { type: "oauth", id: "account", label: "Account" },
+            { type: "external", id: "cli", label: "Import from CLI" },
           ],
         }),
       ).map((method) => method.type),
-    ).toEqual(["oauth", "key"])
+    ).toEqual(["oauth", "external", "key"])
+  })
+
+  test("keeps the CLI import ahead of a paste-a-key fallback", () => {
+    expect(
+      connectMethods(
+        integration({
+          id: "commandcode",
+          name: "CommandCode",
+          methods: [{ type: "external", id: "commandcode-cli", label: "Import from CommandCode CLI" }, { type: "key" }],
+        }),
+      ).map((method) => (method.type === "external" ? method.label : method.type)),
+    ).toEqual(["Import from CommandCode CLI", "key"])
   })
 })
 

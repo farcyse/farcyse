@@ -41,7 +41,7 @@ const app = (dir: string, state: State) =>
     LayerNode.group([VideoGeneration.node, BlobStore.node, Database.node, KV.node, LocationServiceMap.node]),
     [
       Global.node.replace(Global.layerWith({ data: path.join(dir, "data"), config: path.join(dir, "config") })),
-      Database.node.replace(Database.configured({ path: "opencode.db" })),
+      Database.node.replace(Database.configured({ path: "farcyse.db" })),
       offlineModels,
       Watcher.node.replace(Watcher.configured({ enabled: false })),
       Generate.node.replace(

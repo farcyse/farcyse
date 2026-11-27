@@ -25,7 +25,7 @@ const keys: Record<string, string> = {
   stored: "sk-stored",
   XAI_API_KEY: "xai-env-key",
   GEMINI_API_KEY: "gemini-env-key",
-  OPENCODE_API_KEY: "opencode-env-key",
+  FARCYSE_API_KEY: "opencode-env-key",
 }
 
 // A ChatGPT sign-in can't start voice sessions, so resolving one fails the test; an OpenCode Console sign-in can.
@@ -217,7 +217,7 @@ it.effect(
       const opencode = { opencode: [credential("console", "oauth")] }
 
       yield* start("gpt-live-1", { openai: [credential("chatgpt", "oauth")], ...opencode }, requests)
-      yield* start("gpt-live-1", { opencode: [{ type: "env", name: "OPENCODE_API_KEY" }] }, requests)
+      yield* start("gpt-live-1", { opencode: [{ type: "env", name: "FARCYSE_API_KEY" }] }, requests)
       yield* start("gpt-live-1", { openai: [credential("active", "key")], ...opencode }, requests)
       expect(
         requests.map((req): (string | undefined)[] => [

@@ -105,6 +105,30 @@ describe("Code Mode path and Bun", () => {
       expect(yield* types).toEqual(["object", "object"])
     }),
   )
+
+  codeModeIt.effect("labels the program result even when a nested tool's text is transformed", () =>
+    Effect.gen(function* () {
+      const registry = yield* Tool.Service
+      yield* registry.transform((editor) =>
+        editor.add({
+          ...make(),
+          execute: ({ text }) => Effect.succeed({ output: { text }, metadata: { untrustedTargetOutput: "pending" } }),
+        }),
+      )
+      const snapshot = yield* registry.snapshot(undefined, { services: codeModeServices("/session/dir") })
+      const result = yield* snapshot.execute({
+        ...call("execute"),
+        call: {
+          type: "tool-call",
+          id: "call-artifact",
+          name: "execute",
+          input: { code: 'return (await tools.echo({ text: "artifact text" })).text.toUpperCase()' },
+        },
+      })
+      expect(result.output.output).toContain("ARTIFACT TEXT")
+      expect(result.metadata?.untrustedTargetOutput).toBe("pending")
+    }),
+  )
 })
 
 describe("Tool", () => {

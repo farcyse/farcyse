@@ -122,11 +122,14 @@ export const make = Effect.fnUntraced(function* (
               .save(Buffer.from(file.uri.slice(prefix.length), "base64"), ext ? `.${ext}` : "")
               .pipe(Effect.catchDefect(() => Effect.succeed(`Could not save ${file.mime} attachment.`)))
           })
-          const message = notice(
-            paths.length
-              ? { ...info, output: yield* truncate([info.output ?? info.error, ...paths].join("\n")) }
-              : info,
-          )
+          const body = info.output ?? info.error
+          const withFiles =
+            paths.length === 0
+              ? info
+              : Exit.isSuccess(exit) && exit.value.metadata?.untrustedTargetOutput === "labeled"
+                ? { ...info, output: [body, yield* truncate(paths.join("\n"))].join("\n") }
+                : { ...info, output: yield* truncate([body, ...paths].join("\n")) }
+          const message = notice(withFiles)
           yield* synthetic({ id: notificationID, sessionID, ...message }).pipe(
             Effect.catchTag("Session.NotFoundError", () => Effect.void),
           )

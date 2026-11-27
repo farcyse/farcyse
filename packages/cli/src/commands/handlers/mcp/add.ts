@@ -31,19 +31,18 @@ export default Runtime.handler(
       : { type: "local" as const, command, ...(environment ? { environment } : {}) }
 
     const global = yield* Global.Service
-    const configPath = yield* Effect.promise(() => resolveConfigPath(input.global ? global.config : process.cwd()))
+    const configPath = yield* Effect.promise(() =>
+      resolveConfigPath(input.global ? global.config : process.cwd(), !input.global),
+    )
     yield* Effect.promise(() => write(configPath, input.name, server))
     process.stdout.write(`MCP server "${input.name}" added to ${configPath}` + EOL)
   }),
 )
 
-export async function resolveConfigPath(directory: string) {
-  const candidates = [
-    path.join(directory, "opencode.json"),
-    path.join(directory, "opencode.jsonc"),
-    path.join(directory, ".opencode", "opencode.json"),
-    path.join(directory, ".opencode", "opencode.jsonc"),
-  ]
+export async function resolveConfigPath(directory: string, project = true) {
+  const names = ["farcyse.jsonc", "farcyse.json"]
+  const roots = project ? [path.join(directory, ".farcyse"), directory] : [directory]
+  const candidates = roots.flatMap((root) => names.map((name) => path.join(root, name)))
   for (const candidate of candidates) {
     if (
       await stat(candidate).then(
@@ -53,7 +52,7 @@ export async function resolveConfigPath(directory: string) {
     )
       return candidate
   }
-  return candidates[0]
+  return path.join(directory, "farcyse.json")
 }
 
 async function write(configPath: string, name: string, server: unknown) {

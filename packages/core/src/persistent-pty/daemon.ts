@@ -198,7 +198,7 @@ export interface DaemonTransport {
 export const makeDaemonTransport = Effect.fn("PersistentPty.makeDaemonTransport")(function* (
   root: string,
   initialID: string,
-  binary: () => Promise<string> = () => Promise.resolve(process.env.OPENCODE_PTY_BIN || "opencode-pty"),
+  binary: () => Promise<string> = () => Promise.resolve(process.env.FARCYSE_PTY_BIN || "farcyse-pty"),
   inherited?: Handoff,
 ) {
   const startup = Semaphore.makeUnsafe(1)
@@ -273,6 +273,8 @@ export const makeDaemonTransport = Effect.fn("PersistentPty.makeDaemonTransport"
       try: () =>
         new Promise<ReturnType<typeof spawn>>((resolve, reject) => {
           const child = spawn(executable, ["daemon", "--runtime-dir", root, "--name", id], {
+            // The published helper still uses the upstream socket variable. Keep the mapping inside this child.
+            env: { ...process.env, OPENCODE_PTY_SOCKET_DIR: process.env.FARCYSE_PTY_SOCKET_DIR },
             detached: true,
             windowsHide: true,
             stdio: "ignore",

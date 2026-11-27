@@ -32,7 +32,7 @@ fn resolve_runtime_root(state: Option<PathBuf>, home: Option<PathBuf>) -> PathBu
         .filter(|path| path.is_absolute())
         .or_else(|| home.map(|home| home.join(".local").join("state")))
         .unwrap_or_else(std::env::temp_dir)
-        .join("opencode")
+        .join("farcyse")
         .join("pty")
 }
 
@@ -106,15 +106,15 @@ mod tests {
         let home = Some(PathBuf::from("/home/user"));
         assert_eq!(
             resolve_runtime_root(Some("/state".into()), home.clone()),
-            PathBuf::from("/state/opencode/pty")
+            PathBuf::from("/state/farcyse/pty")
         );
         assert_eq!(
             resolve_runtime_root(Some("relative".into()), home.clone()),
-            PathBuf::from("/home/user/.local/state/opencode/pty")
+            PathBuf::from("/home/user/.local/state/farcyse/pty")
         );
         assert_eq!(
             resolve_runtime_root(None, home),
-            PathBuf::from("/home/user/.local/state/opencode/pty")
+            PathBuf::from("/home/user/.local/state/farcyse/pty")
         );
     }
 

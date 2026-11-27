@@ -202,7 +202,7 @@ it.live("pairing links sign in browsers with a cookie and API clients with a tok
     expect(redirect.status).toBe(302)
     expect(redirect.headers.get("location")).toBe("/")
     const setCookie = redirect.headers.get("set-cookie") ?? ""
-    expect(setCookie).toContain(`opencode_session_${new URL(base).port}=`)
+    expect(setCookie).toContain(`farcyse_session_${new URL(base).port}=`)
     expect(setCookie).toContain("HttpOnly")
     expect(setCookie).toContain("SameSite=Lax")
     const cookie = setCookie.split(";")[0]

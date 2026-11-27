@@ -1,0 +1,297 @@
+{
+  "model": "openai/gpt-5.4-mini",
+  "agents": {
+    "web": {
+      "mode": "subagent",
+      "description": "Review saved HTTP, HAR, and browser fixture evidence",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nSummarize recorded requests, status codes, headers, and page behavior. Inspect operator-opened local fixtures through the read-only Playwright tools when available.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "playwright_fixture_browser_snapshot",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "playwright_fixture_browser_network_requests",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "web-playbook",
+          "effect": "allow"
+        }
+      ]
+    },
+    "crypto": {
+      "mode": "subagent",
+      "description": "Identify formats and encodings in local puzzle artifacts",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nIdentify encoding, container format, and cryptographic metadata from supplied samples. Explain what the evidence establishes and what extra artifact would resolve ambiguity.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "crypto-playbook",
+          "effect": "allow"
+        }
+      ]
+    },
+    "pwn": {
+      "mode": "subagent",
+      "description": "Inventory executable formats and hardening evidence",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nInspect supplied binary metadata, headers, and static reports. Record architecture, imports, and reported hardening properties. Use artifact evidence without executing binaries or generating exploits.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "pwn-rev-playbook",
+          "effect": "allow"
+        }
+      ]
+    },
+    "reverse": {
+      "mode": "subagent",
+      "description": "Summarize symbols and structure from static local evidence",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nExplain program structure from supplied symbols, strings, disassembly, or decompiler exports. Reference offsets or symbol names and preserve uncertainty about inferred behavior.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "pwn-rev-playbook",
+          "effect": "allow"
+        }
+      ]
+    },
+    "forensics": {
+      "mode": "subagent",
+      "description": "Inventory offline evidence and build timelines",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nCorrelate timestamps and hash values across local evidence. Keep original time zones, report gaps, and identify conflicting records.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "forensics-misc-playbook",
+          "effect": "allow"
+        }
+      ]
+    },
+    "misc-osint": {
+      "mode": "subagent",
+      "description": "Analyze steganography, puzzle encodings, and public-source clues",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nTrace hidden data and unusual encodings or ciphers in the supplied samples. For pyjail or Bash jail material, explain the restrictions visible in the supplied source or transcript. Correlate metadata with saved public sources, citing URLs, dates and corroborating evidence for each conclusion.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "forensics-misc-playbook",
+          "effect": "allow"
+        }
+      ]
+    },
+    "writeup": {
+      "mode": "subagent",
+      "description": "Prepare a Markdown CTF write-up from the team's evidence",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nReturn a submission-ready Markdown document in the team's language. Include the challenge title and summary, ordered analysis steps with evidence references, and the local solver or decoder script with its inputs and observed output when available. Quote the exact flag confirmed by the team or by the supplied solution evidence. If only a candidate exists, label it as unverified. Identify gaps instead of inventing steps, code, or flags.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "writeup-n0v4",
+          "effect": "allow"
+        }
+      ]
+    }
+  },
+  "permissions": [
+    {
+      "action": "playwright_fixture_*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "playwright_fixture_browser_snapshot",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_fixture_browser_network_requests",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ],
+  "policies": [
+    {
+      "action": "tool.use",
+      "resource": "playwright_fixture_*:*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "playwright_fixture_browser_snapshot:*",
+      "effect": "allow"
+    },
+    {
+      "action": "tool.use",
+      "resource": "playwright_fixture_browser_network_requests:*",
+      "effect": "allow"
+    }
+  ],
+  "mcp": {
+    "servers": {
+      "playwright_fixture": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@0.0.86",
+          "--cdp-endpoint",
+          "http://127.0.0.1:9222"
+        ],
+        "disabled": true,
+        "codemode": false,
+        "protocol": "legacy"
+      }
+    }
+  }
+}

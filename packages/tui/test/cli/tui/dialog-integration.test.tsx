@@ -263,6 +263,93 @@ test("still offers an MCP integration when the MCP dialog asks for it", async ()
   expect(fixture.app.captureCharFrame()).not.toContain("OpenAI")
 })
 
+test("offers the CommandCode CLI import above the paste-a-key method and posts the chosen method", async () => {
+  await using fixture = await renderConnect([
+    {
+      id: "commandcode",
+      name: "CommandCode",
+      methods: [
+        { type: "env", names: ["CMD_API_KEY", "COMMAND_CODE_API_KEY"] },
+        { type: "key" },
+        { type: "external", id: "commandcode-cli", label: "Import from CommandCode CLI" },
+      ],
+      connections: [],
+    },
+  ])
+  const listing = await fixture.app.waitForFrame((frame) => frame.includes("CommandCode"))
+  expect(listing).not.toContain("Import from CommandCode CLI")
+
+  fixture.app.mockInput.pressEnter()
+  const frame = await fixture.app.waitForFrame((frame) => frame.includes("Import from CommandCode CLI"))
+
+  expect(frame.indexOf("Import from CommandCode CLI")).toBeLessThan(frame.indexOf("API key"))
+  expect(frame).not.toContain("CMD_API_KEY")
+
+  fixture.app.mockInput.pressEnter()
+  await fixture.app.waitFor(() => fixture.requests.length === 1)
+
+  expect(fixture.requests).toEqual([
+    { method: "POST", path: "/api/integration/commandcode/connect/external", body: { methodID: "commandcode-cli" } },
+  ])
+})
+
+async function renderConnect(integrations: unknown[]) {
+  const requests: Array<{ method: string; path: string; body?: unknown }> = []
+  const calls = createFetch(async (url, request) => {
+    const directory = decodeURIComponent(request.headers.get("x-opencode-directory") ?? process.cwd())
+    const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
+    if (url.pathname === "/api/integration") return json({ location, data: integrations })
+    if (request.method === "POST" && url.pathname.endsWith("/connect/external")) {
+      requests.push({ method: request.method, path: url.pathname, body: await request.json() })
+      return new Response(null, { status: 204 })
+    }
+    return undefined
+  })
+
+  function Probe() {
+    const data = useData()
+    const dialog = useDialog()
+    onMount(() => {
+      void data.location.integration
+        .sync()
+        .then(() => dialog.replace(() => <DialogIntegration integrationID="commandcode" />))
+    })
+    return null
+  }
+
+  const app = await testRender(
+    () => (
+      <TestTuiContexts>
+        <ConfigProvider config={createTuiResolvedConfig()}>
+          <Keymap.Provider>
+            <ToastProvider>
+              <ClientProvider api={createApi(calls.fetch)}>
+                <DataProvider directory={process.cwd()}>
+                  <LocationProvider>
+                    <ThemeProvider mode="dark" source={emptyThemeSource}>
+                      <DialogProvider>
+                        <Probe />
+                      </DialogProvider>
+                    </ThemeProvider>
+                  </LocationProvider>
+                </DataProvider>
+              </ClientProvider>
+            </ToastProvider>
+          </Keymap.Provider>
+        </ConfigProvider>
+      </TestTuiContexts>
+    ),
+    { width: 100, height: 30, kittyKeyboard: true },
+  )
+  app.renderer.start()
+
+  return {
+    app,
+    requests,
+    [Symbol.asyncDispose]: async () => app.renderer.destroy(),
+  }
+}
+
 async function renderMenu(integrationID?: string) {
   const calls = createFetch(async (url, request) => {
     if (url.pathname !== "/api/integration") return undefined

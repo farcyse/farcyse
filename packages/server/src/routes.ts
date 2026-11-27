@@ -185,6 +185,7 @@ function makeRoutes(
       Config.configured({
         project: options.config?.project,
         claude: options.config?.claude,
+        agents: options.config?.agents,
         file: options.config?.file,
         content: options.config?.content,
       }),

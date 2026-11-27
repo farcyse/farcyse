@@ -6,7 +6,7 @@ type SessionInput = { id?: string; location?: { directory: string } }
 
 const location = {
   directory: "/tmp/opencode/packages/tui",
-  project: { id: "project", directory: "/tmp/opencode", canonical: "/tmp/opencode" },
+  project: { id: "project", directory: "/tmp/farcyse", canonical: "/tmp/farcyse" },
 }
 
 function sessionInfo(record: SessionInput) {

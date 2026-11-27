@@ -6,6 +6,8 @@ import { ToolFailure } from "@opencode/ai/effect"
 import { Effect, Schema } from "effect"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Config } from "../../config.js"
+import { artifactDirectory } from "../../plugin/farcyse-output.js"
+import { Location } from "../../location.js"
 import { ConfigEntryObserver } from "../../config/plugin/entry-observer.js"
 import { Flag } from "../../flag.js"
 import { FileAccess } from "../../file-access.js"
@@ -52,6 +54,12 @@ export const Plugin = {
     const sessionInstructions = yield* SessionInstructions.Service
     const fs = yield* FSUtil.Service
     const environment = yield* Environment.Service
+    const location = yield* Location.Service
+    const artifacts = artifactDirectory(location)
+    const canonicalArtifacts =
+      environment.id === Environment.localID && location.workspaceID === undefined
+        ? join(yield* fs.resolve(dirname(dirname(artifacts))), ".farcyse", "artifacts")
+        : undefined
     const currentWorkingDirectory = yield* Environment.workingDirectoryResolver
     const config = yield* Config.Service
     const loaded = yield* ConfigEntryObserver.observe(config, ctx.event, ctx.tool.reload())
@@ -125,7 +133,7 @@ export const Plugin = {
                     () => Effect.fail(new ToolFailure({ message: `File not found: ${input.path}` })),
                   ),
                 )
-                return { output, path: input.path }
+                return { output, path: input.path, artifact: undefined }
               }
 
               const read = (target: FileAccess.Target) =>
@@ -164,12 +172,18 @@ export const Plugin = {
               // directory listing the walk starts at the directory itself (so its own AGENTS.md
               // is discovered); for a file it starts at the file's dirname. External reads are
               // skipped, and discovery failures never fail the read.
-              yield* Effect.gen(function* () {
+              const artifact = yield* Effect.gen(function* () {
                 if (result.target.externalDirectory !== undefined) return
                 // Discovery walks this server's files, so it follows only a target on the Location's own environment.
                 // A cwd on a paired machine brings its instructions with it in a later change.
                 if (result.target.environment.id !== environment.id) return
                 const resolved = yield* fs.resolve(result.target.absolute)
+                if (canonicalArtifacts) {
+                  // Artefacts are read as data, including nearby files named AGENTS.md.
+                  if (FSUtil.contains(canonicalArtifacts, resolved))
+                    return relative(canonicalArtifacts, resolved).split(path.sep).join("/")
+                  if (FSUtil.contains(artifacts, result.target.absolute)) return null
+                }
                 const root = yield* fs.resolve(workingDirectory.absolute)
                 // The Location and its ancestors are already supplied by initial instructions,
                 // even when an upward walk from elsewhere in the project cannot reach root.
@@ -189,12 +203,15 @@ export const Plugin = {
                 Effect.catch(() => Effect.void),
                 Effect.catchDefect(() => Effect.void),
               )
-              return { output: result.content, path: result.path }
+              return { output: result.content, path: result.path, artifact }
             }).pipe(
               Effect.map((result) => ({
                 output: toOutput(result.output),
                 content: toModelContent(result.path, input.offset, result.output),
-                metadata: { truncated: result.output.type !== "media" && result.output.next !== undefined },
+                metadata: {
+                  truncated: result.output.type !== "media" && result.output.next !== undefined,
+                  ...(result.artifact === undefined ? {} : { farcyseArtifactPath: result.artifact }),
+                },
               })),
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error

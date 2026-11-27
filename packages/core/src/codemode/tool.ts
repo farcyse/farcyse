@@ -187,6 +187,7 @@ export const create = (
       Effect.gen(function* () {
         const callIndex = yield* Ref.make(0)
         const files = yield* Ref.make<Array<CollectedFiles>>([])
+        let untrustedTargetOutput = false
         // Changed only under the lock; each publish and the result take a copy.
         const calls: Array<ExecuteCall> = []
         const lock = Semaphore.makeUnsafe(1)
@@ -246,6 +247,7 @@ export const create = (
                   )
                   // The name the program called, so a namespaced tool that happens to be named edit or write records nothing.
                   const executed = yield* CodeModeDiffs.around(diffs, name, input, call)
+                  untrustedTargetOutput ||= executed.metadata?.untrustedTargetOutput === "pending"
                   const content = resultContent(executed)
                   const outputFileParts = outputFiles(content)
                   if (outputFileParts.length > 0)
@@ -286,6 +288,7 @@ export const create = (
         const metadata: Metadata = {
           toolCalls: value.toolCalls,
           ...(value.error ? { error: true } : {}),
+          ...(untrustedTargetOutput ? { untrustedTargetOutput: "pending" } : {}),
           ...(changed.length > 0 ? { files: changed } : {}),
         }
         return {

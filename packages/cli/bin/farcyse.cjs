@@ -8,8 +8,8 @@ const os = require("os")
 const forwardedSignals =
   process.platform === "win32" ? ["SIGINT", "SIGTERM", "SIGHUP"] : ["SIGINT", "SIGTERM", "SIGHUP", "SIGUSR1"]
 
-function run(target) {
-  const child = childProcess.spawn(target, process.argv.slice(2), { stdio: "inherit" })
+function run(target, args = []) {
+  const child = childProcess.spawn(target, [...args, ...process.argv.slice(2)], { stdio: "inherit" })
   child.on("error", (error) => {
     console.error(error.message)
     process.exit(1)
@@ -30,15 +30,14 @@ function run(target) {
   })
 }
 
-const envPath = process.env.OPENCODE_BIN_PATH
+const envPath = process.env.FARCYSE_BIN_PATH
 const scriptDir = path.dirname(fs.realpathSync(__filename))
 const command = path.basename(__filename).replace(/\.cjs$/, "")
-const nodeBuild = command === "opencode-node"
-const sourceCommand = nodeBuild ? "opencode2-node" : "opencode"
+const sourceCommand = "farcyse"
 const cached = path.join(scriptDir, `.${command}`)
 const platform = { darwin: "darwin", linux: "linux", win32: "windows" }[os.platform()] || os.platform()
 const arch = { x64: "x64", arm64: "arm64", arm: "arm" }[os.arch()] || os.arch()
-const base = `@opencode/cli${nodeBuild ? "-node" : ""}-` + platform + "-" + arch
+const base = "@farcyse/cli-" + platform + "-" + arch
 const binary = platform === "windows" ? `${sourceCommand}.exe` : sourceCommand
 
 function supportsAvx2() {
@@ -80,8 +79,7 @@ function supportsAvx2() {
   return false
 }
 
-const names = (() => {
-  if (nodeBuild) return [base]
+function binaryPackages() {
   const baseline = arch === "x64" && !supportsAvx2()
   if (platform === "linux") {
     const musl = (() => {
@@ -106,9 +104,9 @@ const names = (() => {
       : [base, `${base}-musl`]
   }
   return arch === "x64" ? (baseline ? [`${base}-baseline`, base] : [base, `${base}-baseline`]) : [base]
-})()
+}
 
-function findBinary(startDir) {
+function findBinary(startDir, names) {
   let current = startDir
   for (;;) {
     const modules = path.join(current, "node_modules")
@@ -123,13 +121,22 @@ function findBinary(startDir) {
   }
 }
 
-const resolved = envPath || (fs.existsSync(cached) ? cached : findBinary(scriptDir))
-if (!resolved) {
-  console.error(
-    `It seems that your package manager failed to install the right ${command} CLI package. Try manually installing ` +
-      names.map((name) => `"${name}"`).join(" or ") +
-      " package",
-  )
-  process.exit(1)
+const source = path.join(scriptDir, "..", "src", "index.ts")
+if (envPath || fs.existsSync(cached)) {
+  run(envPath || cached)
+} else if (fs.existsSync(source)) {
+  const preload = path.join(path.dirname(source), "preload.ts")
+  run(process.versions.bun ? process.execPath : "bun", ["run", "--preload", preload, source])
+} else {
+  const names = binaryPackages()
+  const resolved = findBinary(scriptDir, names)
+  if (!resolved) {
+    console.error(
+      `It seems that your package manager failed to install the right ${command} CLI package. Try manually installing ` +
+        names.map((name) => `"${name}"`).join(" or ") +
+        " package",
+    )
+    process.exit(1)
+  }
+  run(resolved)
 }
-run(resolved)

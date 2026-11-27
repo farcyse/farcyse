@@ -52,6 +52,7 @@
     "./providers/cloudflare-ai-gateway/decisions": "./src/providers/cloudflare-ai-gateway/decisions.ts",
     "./providers/cloudflare-workers-ai": "./src/providers/cloudflare-workers-ai.ts",
     "./providers/cloudflare-workers-ai/decisions": "./src/providers/cloudflare-workers-ai/decisions.ts",
+    "./providers/commandcode": "./src/providers/commandcode.ts",
     "./providers/cloudflare-workers-ai/images": "./src/providers/cloudflare-workers-ai/images.ts",
     "./providers/cohere": "./src/providers/cohere.ts",
     "./providers/cohere/chat": "./src/providers/cohere/chat.ts",

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "opencode",
+      "name": "farcyse",
       "dependencies": {
         "@opencode/plugin": "workspace:*",
         "@opencode/script": "workspace:*",
@@ -106,10 +106,9 @@
     },
     "packages/cli": {
       "name": "@opencode/cli",
-      "version": "2.4.1",
+      "version": "2.4.2",
       "bin": {
-        "opencode": "./bin/opencode.cjs",
-        "opencode2": "./bin/opencode2.cjs",
+        "farcyse": "./bin/farcyse.cjs",
       },
       "dependencies": {
         "@agentclientprotocol/sdk": "1.6.0",

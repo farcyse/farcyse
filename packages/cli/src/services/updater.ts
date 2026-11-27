@@ -8,6 +8,7 @@ import { parse, type ParseError } from "jsonc-parser"
 import path from "node:path"
 import { stripVTControlCharacters } from "node:util"
 import { RetainedImage } from "./retained-image"
+import { privatePackageName } from "./private-package"
 import { action, parseReleaseVersion, type Policy } from "./updater-action"
 import { errorMessage } from "../util/error"
 
@@ -238,7 +239,7 @@ const make = Effect.gen(function* () {
   // On Windows a bare `bash` may be the WSL launcher, which cannot run the installer against Windows paths.
   const installerBash = Effect.fnUntraced(function* () {
     if (process.platform !== "win32") return "bash"
-    if (process.env.OPENCODE_GIT_BASH_PATH) return process.env.OPENCODE_GIT_BASH_PATH
+    if (process.env.FARCYSE_GIT_BASH_PATH) return process.env.FARCYSE_GIT_BASH_PATH
     const git = yield* exec(["git", "--exec-path"]).pipe(Effect.orElseSucceed(() => undefined))
     const bash = git?.code === 0 ? path.resolve(git.stdout.trim(), "..", "..", "..", "bin", "bash.exe") : undefined
     if (bash && (yield* fs.exists(bash).pipe(Effect.orElseSucceed(() => false)))) return bash
@@ -246,7 +247,7 @@ const make = Effect.gen(function* () {
       new UpgradeError({
         title: "Git Bash is required to update OpenCode",
         detail: "The OpenCode installer runs with Git Bash on Windows, and it was not found.",
-        retry: "Install Git for Windows or set OPENCODE_GIT_BASH_PATH, then run opencode upgrade again.",
+        retry: "Install Git for Windows or set FARCYSE_GIT_BASH_PATH, then run opencode upgrade again.",
       }),
     )
   })
@@ -257,7 +258,10 @@ const make = Effect.gen(function* () {
     if (installedWinget) return "winget"
     if (!installedPackage || installedOwner) return
 
-    const parts = executable.toLowerCase().split(path.sep).map((part) => part.replace(/^\./, ""))
+    const parts = executable
+      .toLowerCase()
+      .split(path.sep)
+      .map((part) => part.replace(/^\./, ""))
     const checks: Array<{ method: Method; command: string[] }> = [
       { method: "npm", command: [npm, "list", "-g", "--depth=0", ...npmPrefixArgs, installedPackage] },
       { method: "pnpm", command: ["pnpm", "list", "-g", "--depth=0", installedPackage] },
@@ -605,7 +609,7 @@ const make = Effect.gen(function* () {
   })
 
   const inspect = Effect.fnUntraced(function* () {
-    if (OPENCODE_LOCAL || ["1", "true"].includes(process.env.OPENCODE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
+    if (OPENCODE_LOCAL || ["1", "true"].includes(process.env.FARCYSE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
       yield* Effect.logInfo("update check skipped", {
         reason: OPENCODE_LOCAL ? "local-install" : "disabled",
         version: OPENCODE_VERSION,
@@ -708,6 +712,40 @@ const make = Effect.gen(function* () {
 })
 
 export const layer = Layer.effect(Service, make)
+
+const privateDistributionMessage = `Install the latest FarCyse from npm with npm install -g ${privatePackageName}@latest.`
+const privateDistributionError = () => Effect.fail(new Error(privateDistributionMessage))
+
+export const privateDistributionLayer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const appProcess = yield* AppProcess.Service
+    const bun = process.env.FARCYSE_PRIVATE_UNINSTALL_BUN
+    const manager = process.env.FARCYSE_PRIVATE_UNINSTALL_NPM === "1" ? "npm" : bun ? "bun" : undefined
+    const command =
+      manager === "npm"
+        ? ["npm", "uninstall", "--global", privatePackageName]
+        : [bun ?? "bun", "remove", "--global", privatePackageName]
+    return Service.of({
+      run: () => Effect.succeed(undefined),
+      check: () => Effect.succeed({ type: "unavailable", message: privateDistributionMessage }),
+      apply: privateDistributionError,
+      method: () => Effect.succeed(manager),
+      managed: privateDistributionError,
+      latest: privateDistributionError,
+      upgrade: privateDistributionError,
+      removal: (method) =>
+        manager && method === manager
+          ? {
+              command,
+              run: appProcess
+                .run(ChildProcess.make(command[0], command.slice(1)))
+                .pipe(Effect.flatMap(AppProcess.requireSuccess), Effect.asVoid),
+            }
+          : undefined,
+    })
+  }),
+)
 
 export * as Updater from "./updater"
 export { action, type Action, type Policy } from "./updater-action"

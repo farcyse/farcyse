@@ -15,7 +15,7 @@ const failing = (message: string): Interface => ({ fetch: () => Effect.fail(new 
 export const unavailable = failing("opencode:// URLs are unavailable in this environment.")
 
 export const disabled = failing(
-  'opencode:// URLs are off. In a local or dev build, enable them with OPENCODE_FLAGS=opencode_api or "experimental": { "opencode_api": true }.',
+  'opencode:// URLs are off. In a local or dev build, enable them with FARCYSE_FLAGS=opencode_api or "experimental": { "opencode_api": true }.',
 )
 
 export const node = makeGlobalNode({

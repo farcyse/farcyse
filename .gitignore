@@ -35,6 +35,9 @@ logs/
 *.bun-build
 tsconfig.tsbuildinfo
 /artifacts/
+**/.farcyse/artifacts/
+**/.farcyse/inbox/
+**/.farcyse/.sync-*/
 
 # Legal drafts pending review are kept outside the repository; never copy them in.
 legal-drafts-private/

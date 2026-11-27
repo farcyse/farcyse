@@ -15,6 +15,12 @@ describe("upgrade command", () => {
     expect(help.stdout).toContain("-m")
   })
 
+  test("the real CLI blocks an explicit upstream installer method", async () => {
+    const result = await cli(["upgrade", "2.5.0", "--method", "curl"], {}, "../src/index.ts")
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain("npm install -g @farcyse/cli@latest")
+  })
+
   test("detects the installation method and resolves the latest version", async () => {
     const result = await cli([])
     expect(result.exitCode).toBe(0)
@@ -92,12 +98,12 @@ async function cli(args: string[], env: Record<string, string> = {}, entry = "fi
         cwd: path.join(import.meta.dir, ".."),
         env: {
           ...process.env,
-          OPENCODE_TEST_HOME: root,
+          FARCYSE_TEST_HOME: root,
           XDG_DATA_HOME: path.join(root, "data"),
           XDG_CONFIG_HOME: path.join(root, "config"),
           XDG_CACHE_HOME: path.join(root, "cache"),
           XDG_STATE_HOME: path.join(root, "state"),
-          OPENCODE_DISABLE_AUTOUPDATE: "1",
+          FARCYSE_DISABLE_AUTOUPDATE: "1",
           ...env,
         },
         stdout: "pipe",
@@ -113,7 +119,7 @@ async function cli(args: string[], env: Record<string, string> = {}, entry = "fi
       .split("\n")
       .filter((line) => line.startsWith("EVENT "))
       .map((line) => JSON.parse(line.slice(6)))
-    expect(await Bun.file(path.join(root, "state", "opencode", "service-local.json")).exists()).toBe(false)
+    expect(await Bun.file(path.join(root, "state", "farcyse", "service-local.json")).exists()).toBe(false)
     return { stdout, stderr, exitCode, events }
   } finally {
     await rm(root, { recursive: true, force: true })

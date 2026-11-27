@@ -76,6 +76,7 @@ const RESPECTS_INLINE_HINTS = new Set([
   "bedrock-converse",
   "openrouter",
   "digitalocean",
+  "commandcode",
 ])
 
 // OpenRouter and Vercel AI Gateway upstreams other than Anthropic and Alibaba Qwen cache without breakpoints.

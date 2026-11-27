@@ -1,0 +1,11 @@
+services:
+  kali:
+    container_name: farcyse-kali
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.kali
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./.farcyse/artifacts:/workspace/artifacts
+      - ./.farcyse/inbox:/workspace/inbox:ro

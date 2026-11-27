@@ -17,7 +17,7 @@ import { host } from "./host"
 const sessionID = Session.ID.make("ses_plan_test")
 const plan = Agent.ID.make("plan")
 const home = "/home/plan-test"
-const planDirectory = path.join(home, ".opencode", "plan")
+const planDirectory = path.join(home, ".farcyse", "plan")
 
 /** Runs the plan plugin against stubbed domains, capturing the plan agent and the tool hook. */
 const run = Effect.fnUntraced(function* () {

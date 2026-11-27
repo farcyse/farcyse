@@ -17,7 +17,7 @@ it.live("lists configured skills and reads their files", () =>
       ),
     )
     yield* Effect.promise(() =>
-      fs.writeFile(path.join(tmp.path, "opencode.json"), JSON.stringify({ skills: [path.join(tmp.path, "skills")] })),
+      fs.writeFile(path.join(tmp.path, "farcyse.json"), JSON.stringify({ skills: [path.join(tmp.path, "skills")] })),
     )
     const server = yield* serveRoutes({
       database: { path: ":memory:" },
@@ -34,6 +34,9 @@ it.live("lists configured skills and reads their files", () =>
     const body: unknown = yield* Effect.promise(() => response.json())
     if (!isRecord(body) || !Array.isArray(body["data"])) throw new Error("Expected a skill list response")
     expect(body["data"].some((skill) => isRecord(skill) && skill["name"] === "demo")).toBeTrue()
+    const ids = body["data"].filter(isRecord).map((skill) => skill["id"])
+    expect(ids).not.toContain("opencode")
+    expect(ids).not.toContain("report")
 
     const file = (id: string, name: string) => {
       const url = new URL(`/api/experimental/skill/${id}/file/${name}`, "http://opencode.local")

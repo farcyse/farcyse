@@ -19,6 +19,21 @@ export const fileName = (timestamp?: number) => "tool_" + Identifier.create(fals
 
 type Result = Tool.NormalizedResult
 
+function labelUntrusted(text: string) {
+  const escaped = text.replace(/<(?=\/?untrusted_target_output\b)/gi, "&lt;")
+  return "<untrusted_target_output>\n" + escaped + "\n</untrusted_target_output>"
+}
+
+function present(result: Result): Result {
+  if (result.metadata?.untrustedTargetOutput !== "pending") return result
+  return {
+    ...result,
+    // Code Mode can pass a result through the output service twice.
+    metadata: { ...result.metadata, untrustedTargetOutput: "labeled" },
+    content: result.content.map((part) => (part.type === "text" ? { ...part, text: labelUntrusted(part.text) } : part)),
+  }
+}
+
 type Limits = {
   maxLines: number
   maxBytes: number
@@ -73,7 +88,7 @@ const layer = Layer.effect(
     })
 
     const truncate = Effect.fnUntraced(function* (result: Result) {
-      if (result.metadata?.truncated !== undefined) return result
+      if (result.metadata?.truncated !== undefined) return present(result)
       const content = result.content
       // A line break joins text parts unless the text before already ends in one.
       const text = content.reduce(
@@ -88,15 +103,16 @@ const layer = Layer.effect(
       const limits = state.get()
       const totalLines = countLines(text)
       if (totalLines <= limits.maxLines && Buffer.byteLength(text, "utf-8") <= limits.maxBytes)
-        return { ...result, metadata: { ...result.metadata, truncated: false } }
+        return present({ ...result, metadata: { ...result.metadata, truncated: false } })
 
       // Cut once, at the line or byte limit, whichever comes first, so a line too long for the space left shows its
       // start. The preview never ends on a line break.
       const end = Math.min(afterLines(text, limits.maxLines), byteBoundary(text, limits.maxBytes))
       const shown = text.slice(0, text.endsWith("\r\n", end) ? end - 2 : text.endsWith("\n", end) ? end - 1 : end)
       const file = path.join(directory, fileName())
+      const fullText = result.metadata?.untrustedTargetOutput === "pending" ? labelUntrusted(text) : text
       const failure = yield* fs.ensureDir(directory).pipe(
-        Effect.andThen(fs.writeFileString(file, text)),
+        Effect.andThen(fs.writeFileString(file, fullText)),
         Effect.as(undefined),
         Effect.catch((error) =>
           Effect.logWarning("failed to save full tool output", { file, cause: error }).pipe(Effect.as(describe(error))),
@@ -135,11 +151,11 @@ const layer = Layer.effect(
         marked = true
       }
       if (!marked) bounded.push({ type: "text", text: marker })
-      return {
+      return present({
         ...result,
         content: bounded,
         metadata: { ...result.metadata, truncated: true, ...(failure === undefined && { outputPath: file }) },
-      }
+      })
     })
 
     const save = Effect.fnUntraced(function* (bytes: Uint8Array, extension: string) {

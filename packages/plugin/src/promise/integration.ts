@@ -76,6 +76,17 @@ export type IntegrationOAuthMethodRegistration = {
   readonly label?: (credential: Credential.OAuth) => string | undefined
 }
 
+export type IntegrationExternalMethodRegistration = {
+  readonly integrationID: string
+  readonly method: IntegrationExternalMethod
+  /**
+   * Imports the credential this method stands for, such as a key kept by a local CLI. Connecting stores the result as
+   * a key credential; without it the connection stores only an external reference and the plugin resolves the
+   * credential itself.
+   */
+  readonly credential?: Promise<Credential.Value>
+}
+
 export type IntegrationMethodRegistration =
   | IntegrationOAuthMethodRegistration
   | { readonly integrationID: string; readonly method: IntegrationCommandMethod }
@@ -83,8 +94,13 @@ export type IntegrationMethodRegistration =
       readonly integrationID: string
       readonly method: IntegrationKeyMethod
     }
-  | { readonly integrationID: string; readonly method: IntegrationExternalMethod }
+  | IntegrationExternalMethodRegistration
   | { readonly integrationID: string; readonly method: IntegrationEnvMethod }
+
+// The method union sits one level down, where TypeScript does not narrow a registration by `input.method.type`, so the
+// adapter asks this predicate instead.
+export const isExternalMethod = (method: IntegrationMethod): method is IntegrationExternalMethod =>
+  method.type === "external"
 
 export interface IntegrationEditor {
   list(): readonly IntegrationRef[]

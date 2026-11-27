@@ -57,10 +57,10 @@ export function verifySession(token: string, config: Info, now = Date.now()) {
 // Browsers share cookies across ports on the same host, so the name carries the port to keep local servers apart.
 export function sessionCookieName(host: string | undefined) {
   const port = URL.parse(`http://${host ?? ""}`)?.port
-  return port ? `opencode_session_${port}` : "opencode_session"
+  return port ? `farcyse_session_${port}` : "farcyse_session"
 }
 
 function sign(password: string, payload: string) {
-  const key = createHmac("sha256", password).update("opencode-session-v1").digest()
+  const key = createHmac("sha256", password).update("farcyse-session-v1").digest()
   return createHmac("sha256", key).update(payload).digest("base64url")
 }

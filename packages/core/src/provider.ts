@@ -78,6 +78,7 @@ const builtins = new Map<string, () => Promise<unknown>>([
   ["@opencode/ai/providers/cohere", () => import("@opencode/ai/providers/cohere")],
   ["@opencode/ai/providers/cohere/chat", () => import("@opencode/ai/providers/cohere/chat")],
   ["@opencode/ai/providers/cohere/embeddings", () => import("@opencode/ai/providers/cohere/embeddings")],
+  ["@opencode/ai/providers/commandcode", () => import("@opencode/ai/providers/commandcode")],
   ["@opencode/ai/providers/deepinfra", () => import("@opencode/ai/providers/deepinfra")],
   ["@opencode/ai/providers/deepinfra/embeddings", () => import("@opencode/ai/providers/deepinfra/embeddings")],
   ["@opencode/ai/providers/deepseek", () => import("@opencode/ai/providers/deepseek")],

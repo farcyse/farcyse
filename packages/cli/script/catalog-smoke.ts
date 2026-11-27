@@ -13,14 +13,14 @@ const providers: Record<string, { env?: string[] }> = await Bun.file(catalog).js
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "opencode-catalog-smoke-")))
 // Credentials for every provider make the model list cover the whole catalog.
 const env = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OPENCODE_MODELS"))),
+  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("FARCYSE_MODELS"))),
   ...Object.fromEntries(
     Object.values(providers).flatMap((provider) => (provider.env ?? []).map((key) => [key, "smoke"])),
   ),
   HOME: root,
   USERPROFILE: root,
-  OPENCODE_DB: path.join(root, "opencode.db"),
-  OPENCODE_DISABLE_MODELS_FETCH: "1",
+  FARCYSE_DB: path.join(root, "farcyse.db"),
+  FARCYSE_DISABLE_MODELS_FETCH: "1",
   XDG_CACHE_HOME: path.join(root, "cache"),
   XDG_CONFIG_HOME: path.join(root, "config"),
   XDG_DATA_HOME: path.join(root, "data"),
@@ -28,7 +28,7 @@ const env = {
 }
 
 const bundled = models({})
-const fetched = models({ OPENCODE_MODELS_PATH: path.resolve(catalog) })
+const fetched = models({ FARCYSE_MODELS_PATH: path.resolve(catalog) })
 await fs.rm(root, { recursive: true, force: true })
 if (bundled.length === 0) throw new Error(`${binary} listed no models`)
 if (bundled.join("\n") !== fetched.join("\n")) {

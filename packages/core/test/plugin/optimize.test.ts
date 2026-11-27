@@ -121,11 +121,12 @@ describe("OptimizePlugin", () => {
             .trigger("session", "context", event)
             .pipe(
               Effect.tap(() =>
-                Effect.sync(() =>
+                Effect.sync(() => {
+                  expect(event.system[0]?.text).toStartWith("You are FarCyse")
                   expect(event.system.map((part) => part.text)).toEqual([
                     SessionSystemPrompt.render(expected, Object.keys(event.tools)),
-                  ]),
-                ),
+                  ])
+                }),
               ),
             )
         },
@@ -153,7 +154,7 @@ describe("OptimizePlugin", () => {
         SessionSystemPrompt.render(PROMPT_GPT, Object.keys(event.tools)),
         "Project instructions",
       ])
-      expect(event.system[0]?.text).not.toContain("${OPENCODE_TOOL_GUIDANCE}")
+      expect(event.system[0]?.text).not.toContain("${FARCYSE_TOOL_GUIDANCE}")
       expect(Object.keys(event.tools).sort()).toEqual(["edit", "glob", "grep", "patch", "read", "shell", "write"])
     }),
   )

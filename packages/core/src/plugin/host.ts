@@ -710,6 +710,13 @@ export function storage(kv: KV.Interface, pluginID: string): Plugin.Context["sto
 }
 
 function methodImplementation(input: IntegrationMethodRegistration): Integration.Implementation {
+  if (input.method.type === "external") {
+    return {
+      integrationID: Integration.ID.make(input.integrationID),
+      method: { ...input.method, id: Integration.MethodID.make(input.method.id) },
+      ...("credential" in input && input.credential ? { credential: input.credential } : {}),
+    }
+  }
   if ("authorize" in input) {
     const refresh = input.refresh
     return {
@@ -742,12 +749,6 @@ function methodImplementation(input: IntegrationMethodRegistration): Integration
     }
   }
   if (input.method.type === "command") {
-    return {
-      integrationID: Integration.ID.make(input.integrationID),
-      method: { ...input.method, id: Integration.MethodID.make(input.method.id) },
-    }
-  }
-  if (input.method.type === "external") {
     return {
       integrationID: Integration.ID.make(input.integrationID),
       method: { ...input.method, id: Integration.MethodID.make(input.method.id) },

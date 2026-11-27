@@ -831,7 +831,7 @@ test("option arrows stay in the only visible section", async () => {
       },
       {
         id: "proj_opencode",
-        canonical: "/tmp/opencode",
+        canonical: "/tmp/farcyse",
         name: "OpenCode",
         time: { created: 1, updated: 1 },
         sandboxes: [],

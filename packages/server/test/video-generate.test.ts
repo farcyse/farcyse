@@ -37,7 +37,7 @@ const serve = (dir: string) =>
   ServerFetch.make(
     {
       app: { version: "test" },
-      database: { path: path.join(dir, "opencode.db") },
+      database: { path: path.join(dir, "farcyse.db") },
       config: {
         directory: dir,
         project: false,

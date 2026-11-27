@@ -75,6 +75,16 @@ export type IntegrationOAuthMethodRegistration = {
   readonly revoke?: (credential: Credential.OAuth) => Effect.Effect<void, unknown>
   readonly label?: (credential: Credential.OAuth) => string | undefined
 }
+export type IntegrationExternalMethodRegistration = {
+  readonly integrationID: string
+  readonly method: IntegrationExternalMethod
+  /**
+   * Imports the credential this method stands for, such as a key kept by a local CLI. Connecting stores the result as
+   * a key credential; without it the connection stores only an external reference and the plugin resolves the
+   * credential itself.
+   */
+  readonly credential?: Effect.Effect<Credential.Value, unknown>
+}
 export type IntegrationMethodRegistration =
   | IntegrationOAuthMethodRegistration
   | {
@@ -85,10 +95,7 @@ export type IntegrationMethodRegistration =
       readonly integrationID: string
       readonly method: IntegrationKeyMethod
     }
-  | {
-      readonly integrationID: string
-      readonly method: IntegrationExternalMethod
-    }
+  | IntegrationExternalMethodRegistration
   | {
       readonly integrationID: string
       readonly method: IntegrationEnvMethod

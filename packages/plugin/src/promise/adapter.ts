@@ -6,6 +6,7 @@ import { Effect, Schema, SchemaAST, Stream } from "effect"
 import type { Scope } from "effect"
 import { HttpApiEndpoint, HttpApiSchema } from "effect/http-api"
 import { define } from "../effect/plugin.js"
+import { isExternalMethod } from "./integration.js"
 import { AssertInput } from "../permission.js"
 import type { Plugin } from "./plugin.js"
 import type { Info, ToolHooks } from "./tool.js"
@@ -481,7 +482,23 @@ export function fromPromise(plugin: Plugin) {
                     method: {
                       list: editor.method.list,
                       update: (input) => {
-                        if (!("authorize" in input)) return editor.method.update(input)
+                        if (isExternalMethod(input.method)) {
+                          const credential = "credential" in input ? input.credential : undefined
+                          return editor.method.update({
+                            integrationID: input.integrationID,
+                            method: input.method,
+                            ...(credential
+                              ? { credential: Effect.tryPromise({ try: () => credential, catch: (error) => error }) }
+                              : {}),
+                          })
+                        }
+                        if (input.method.type === "command")
+                          return editor.method.update({ integrationID: input.integrationID, method: input.method })
+                        if (input.method.type === "key")
+                          return editor.method.update({ integrationID: input.integrationID, method: input.method })
+                        if (input.method.type === "env")
+                          return editor.method.update({ integrationID: input.integrationID, method: input.method })
+                        if (!("authorize" in input)) return
                         const refresh = input.refresh
                         const revoke = input.revoke
                         editor.method.update({

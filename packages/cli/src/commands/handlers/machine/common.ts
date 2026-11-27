@@ -27,7 +27,7 @@ export const ensureMachineClient = Effect.fn("cli.machine.client")(function* () 
   const config = yield* ServiceConfig.read()
   if (Option.isNone(serverFlag) && config.disabled === true)
     return yield* Effect.fail(
-      new Error("Managing machines requires the background service; run `opencode service unset disabled` first."),
+      new Error("Managing machines requires the background service; run `farcyse service unset disabled` first."),
     )
   const server = yield* ServerConnection.resolve()
   return OpenCode.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) })
@@ -103,7 +103,7 @@ export function formatMachineList(machines: ReadonlyArray<MachineInfo>) {
 
 export function formatMachineError(error: unknown, name?: string) {
   if (isForbiddenError(error)) {
-    return "Machines are experimental and disabled on this server. Turn them on with OPENCODE_FLAGS=machines or experimental.machines: true in your config."
+    return "Machines are experimental and disabled on this server. Turn them on with FARCYSE_FLAGS=machines or experimental.machines: true in your config."
   }
   if (isInvalidRequestError(error) && error.kind === "invalid_name") {
     const label = name === undefined ? "That name" : JSON.stringify(name)

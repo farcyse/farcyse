@@ -92,6 +92,11 @@ export interface KeyImplementation {
 export interface ExternalImplementation {
   readonly integrationID: ID
   readonly method: ExternalMethod
+  /**
+   * Imports the credential the method stands for, such as a key kept by a local CLI. Connecting stores the result as a
+   * key credential; without it the connection stores only an external reference.
+   */
+  readonly credential?: Effect.Effect<Credential.Value, unknown>
 }
 
 export interface CommandImplementation {
@@ -152,7 +157,7 @@ export type Ref = Integration.Ref
 type Entry = {
   ref: Types.DeepMutable<Ref>
   methods: Method[]
-  implementations: Map<MethodID, OAuthImplementation>
+  implementations: Map<MethodID, OAuthImplementation | ExternalImplementation>
 }
 
 type Data = {
@@ -342,16 +347,15 @@ const layer = Layer.effect(
               const index = current.methods.findIndex((method) => sameMethod(method, implementation.method))
               if (index === -1) current.methods.push(implementation.method)
               else current.methods[index] = implementation.method
-              if ("authorize" in implementation) {
+              if ("authorize" in implementation || "credential" in implementation)
                 current.implementations.set(implementation.method.id, implementation)
-              }
             },
             remove: (integrationID, method) => {
               const current = editor.integrations.get(integrationID)
               if (!current) return
               const index = current.methods.findIndex((candidate) => sameMethod(candidate, method))
               if (index !== -1) current.methods.splice(index, 1)
-              if (method.type === "oauth") current.implementations.delete(method.id)
+              if (method.type === "oauth" || method.type === "external") current.implementations.delete(method.id)
             },
           },
         }
@@ -485,7 +489,9 @@ const layer = Layer.effect(
             ?.implementations.get(attempt.methodID)
           return createCredential({
             integrationID: attempt.integrationID,
-            label: attempt.label ?? implementation?.label?.(exit.value),
+            label:
+              attempt.label ??
+              (implementation && "authorize" in implementation ? implementation.label?.(exit.value) : undefined),
             value: exit.value,
           })
         }).pipe(Effect.asVoid, Effect.exit)
@@ -570,7 +576,7 @@ const layer = Layer.effect(
       readonly label?: string
     }) {
       const method = state.get().integrations.get(input.integrationID)?.implementations.get(input.methodID)
-      if (!method) {
+      if (!method || !("authorize" in method)) {
         return yield* Effect.die(new Error(`OAuth method not found: ${input.integrationID}/${input.methodID}`))
       }
       const answer = input.answer ?? {}
@@ -706,10 +712,11 @@ const layer = Layer.effect(
           const credential = yield* credentials.get(connection.id)
           if (!credential) return undefined
           if (credential.value.type !== "oauth") return credential.value
-          const refresh = state
+          const implementation = state
             .get()
             .integrations.get(credential.integrationID)
-            ?.implementations.get(credential.value.methodID)?.refresh
+            ?.implementations.get(credential.value.methodID)
+          const refresh = implementation && "authorize" in implementation ? implementation.refresh : undefined
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))
             return credential.value
           return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh }))
@@ -734,23 +741,28 @@ const layer = Layer.effect(
           })
         }),
         external: Effect.fn("Integration.connection.external")(function* (input) {
-          const method = state
-            .get()
-            .integrations.get(input.integrationID)
-            ?.methods.find((method) => method.type === "external" && method.id === input.methodID)
+          const entry = state.get().integrations.get(input.integrationID)
+          const method = entry?.methods.find((method) => method.type === "external" && method.id === input.methodID)
           if (method?.type !== "external")
             return yield* new AuthorizationError({ cause: new Error(`External method not found: ${input.methodID}`) })
           const answer = input.answer ?? {}
           const invalid = answerError(method.form, answer, "External")
           if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
+          const implementation = entry?.implementations.get(method.id)
+          const imported =
+            implementation && "credential" in implementation && implementation.credential
+              ? yield* authorize(implementation.credential)
+              : undefined
           yield* createCredential({
             integrationID: input.integrationID,
             label: input.label,
-            value: Credential.External.make({
-              type: "external",
-              methodID: method.id,
-              ...(Object.keys(answer).length > 0 ? { metadata: answer } : {}),
-            }),
+            value:
+              imported ??
+              Credential.External.make({
+                type: "external",
+                methodID: method.id,
+                ...(Object.keys(answer).length > 0 ? { metadata: answer } : {}),
+              }),
           })
         }),
         activate: Effect.fn("Integration.connection.activate")((credentialID) => credentials.activate(credentialID)),
@@ -760,10 +772,11 @@ const layer = Layer.effect(
         remove: Effect.fn("Integration.connection.remove")(function* (credentialID) {
           const credential = yield* credentials.get(credentialID)
           const value = credential?.value
-          const revoke =
+          const implementation =
             credential && value?.type === "oauth"
-              ? state.get().integrations.get(credential.integrationID)?.implementations.get(value.methodID)?.revoke
+              ? state.get().integrations.get(credential.integrationID)?.implementations.get(value.methodID)
               : undefined
+          const revoke = implementation && "authorize" in implementation ? implementation.revoke : undefined
           if (credential && value?.type === "oauth" && revoke)
             yield* revoke(value).pipe(
               Effect.catchCause((cause) =>

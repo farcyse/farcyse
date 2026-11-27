@@ -50,7 +50,7 @@ it.live("syncs a space through the API and follows it on the event stream, acros
     const boot = ServerFetch.make({
       app: { version: "test" },
       password: "secret",
-      database: { path: path.join(dir, "opencode.db") },
+      database: { path: path.join(dir, "farcyse.db") },
       config: {
         directory: dir,
         project: false,
@@ -333,7 +333,7 @@ it.live("two clients follow one space on their own streams, through unsubscribe 
     const handler = yield* ServerFetch.make({
       app: { version: "test" },
       password: "secret",
-      database: { path: path.join(dir, "opencode.db") },
+      database: { path: path.join(dir, "farcyse.db") },
       config: { directory: dir, project: false, claude: false, content: "{}" },
       models: { fetch: false },
       fs: { filewatcher: false },

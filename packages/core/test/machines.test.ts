@@ -63,7 +63,7 @@ const buildLayers = (directory: string, replacements: LayerNode.Replacements) =>
   ])
 
 const tempLayers = (directory: string) =>
-  buildLayers(directory, [Database.node.replace(Database.configured({ path: path.join(directory, "opencode.db") }))])
+  buildLayers(directory, [Database.node.replace(Database.configured({ path: path.join(directory, "farcyse.db") }))])
 
 // Holds the first write of a `join` or the delete of a `remove` so a test can interleave another call while it waits.
 const holdBuilder = <T extends object>(
@@ -107,7 +107,7 @@ const gatedDatabase = (directory: string, gate: Deferred.Deferred<void>, entered
     }),
   ).pipe(
     Layer.provide(
-      Database.layer({ path: path.join(directory, "opencode.db") }).pipe(
+      Database.layer({ path: path.join(directory, "farcyse.db") }).pipe(
         Layer.provide(Layer.succeed(Global.Service, Global.make({ data: directory, state: directory }))),
       ),
     ),
@@ -529,7 +529,7 @@ it.effect("refuses an invite whose machine is paired while it loads the home key
     const gate = yield* Deferred.make<void>()
     const entered = yield* Deferred.make<void>()
     const layers = buildLayers(tmp.path, [
-      Database.node.replace(Database.configured({ path: path.join(tmp.path, "opencode.db") })),
+      Database.node.replace(Database.configured({ path: path.join(tmp.path, "farcyse.db") })),
       Identity.node.replace(gatedIdentity(new Uint8Array(32).fill(5), gate, entered)),
     ])
     yield* Effect.scoped(

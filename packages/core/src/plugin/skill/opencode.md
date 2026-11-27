@@ -19,12 +19,12 @@ say so instead of falling back to V1.
 
 Terminal and TUI preferences (`run`, `mini`, themes, input, sessions, tabs,
 diffs, alerts, keybindings, terminal plugins, debugging) live in global
-`~/.config/opencode/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`).
+`~/.config/farcyse/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`).
 There is no project-local CLI config. `OPENCODE_CLI_CONFIG_CONTENT` merges
 inline JSON over it. Most settings are also under `Ctrl+P` → **Open settings**.
 
 - [CLI settings](https://opencode.ai/docs/cli/config): terminal-only settings;
-  do not put these in `opencode.json(c)`.
+  do not put these in `farcyse.json(c)`.
 - [Keybinds](https://opencode.ai/docs/cli/keybinds): configured under
   `keybinds` in `cli.json` (`keybinds.leader` for the leader key,
   `leader.timeout` for timing; values can be a string, string array, or object
@@ -41,11 +41,11 @@ Server and project configuration uses JSON or JSONC with the published schema:
 }
 ```
 
-Global config lives at `~/.config/opencode/opencode.json(c)`. Project config
-lives in any directory as `opencode.json(c)` or `.opencode/opencode.json(c)`.
+Global config lives at `~/.config/farcyse/farcyse.json(c)`. Project config
+lives in any directory as `farcyse.json(c)` or `.farcyse/farcyse.json(c)`.
 Discovery walks from the filesystem root down to the current Location directory,
-merging direct `opencode.json(c)` files first, then `.opencode/opencode.json(c)`
-files — so any `.opencode` config overrides any direct config, and both
+merging direct `farcyse.json(c)` files first, then `.farcyse/farcyse.json(c)`
+files — so any `.farcyse` config overrides any direct config, and both
 override global config.
 
 Common fields: `model`, `default_agent`, `permissions`, `agents`,
@@ -66,13 +66,13 @@ Configured under `mcp.servers`. Prefer the CLI so unrelated config is
 preserved; pass `--global` unless the user wants project-local config:
 
 ```sh
-opencode mcp add <name> --global --url <remote-url>
-opencode mcp list
+farcyse mcp add <name> --global --url <remote-url>
+farcyse mcp list
 ```
 
 Remote servers use OAuth by default. If `mcp list` shows a server needs auth,
 tell the user to run `/mcps`, select it, and sign in. Do not run
-`opencode mcp auth` through the shell tool (its interactive auth link can be
+`farcyse mcp auth` through the shell tool (its interactive auth link can be
 hidden). Report the server as awaiting sign-in until status confirms connected.
 
 Do not ask for or store an API key when OAuth is supported. For header-based
@@ -80,7 +80,7 @@ auth, use `{env:MCP_API_KEY}` instead of inline secrets.
 
 ## [V1 to V2 migration](https://opencode.ai/docs/migrate-v1)
 
-V1 config files and `.opencode/` definitions remain compatible; only the
+FarCyse can parse V1 config syntax stored at its own config paths; only the
 server API and plugin API have breaking changes. Converting to native V2 config
 is optional. When asked to migrate, inspect the full config, preserve behavior
 and unrelated settings, and for plugins also follow the
@@ -101,8 +101,8 @@ sessions, config, plugins, permissions, and tool execution. It starts
 automatically; only restart it if stuck or unhealthy, not for config changes:
 
 ```sh
-opencode service restart
-opencode service status
+farcyse service restart
+farcyse service status
 ```
 
 ## [API](https://opencode.ai/docs/api)
@@ -111,14 +111,14 @@ The server exposes an HTTP API described at `/openapi.json` (and published at
 <https://opencode.ai/docs/openapi.json>).
 
 Use your built-in tools first (including `tools.opencode.*` and other Code Mode
-namespaces in `search(...)`). Only fall back to `opencode api` for things they
+namespaces in `search(...)`). Only fall back to `farcyse api` for things they
 do not cover; it handles service discovery and auth and accepts either
 `<method> <path>` or an OpenAPI operation ID:
 
 ```sh
-opencode api get /api/info
-opencode api post /api/example --data '{"key":"value"}'
-opencode api get /api/example --header 'X-Example:value'
+farcyse api get /api/info
+farcyse api post /api/example --data '{"key":"value"}'
+farcyse api get /api/example --header 'X-Example:value'
 ```
 
 Request bodies default to `Content-Type: application/json`. When connected to
@@ -144,7 +144,7 @@ guides.
 First determine whether the problem is in the client, shared server, or one
 project:
 
-- Check `opencode service status` and `opencode api get /api/info`.
+- Check `farcyse service status` and `farcyse api get /api/info`.
 - Run `opencode --standalone` (private server) to isolate shared-service issues.
 - Inspect `~/.local/share/opencode/log/opencode.log` (`role=cli` for client
   startup, `role=server` for sessions, providers, plugins, permissions, tools).

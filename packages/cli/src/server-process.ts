@@ -36,7 +36,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
       LayerNode.compile(LayerNode.group([Global.node, AppProcess.node]), {
         replacements: [
           Global.node.replace(
-            Global.layerWith(process.env.OPENCODE_CONFIG_DIR ? { config: process.env.OPENCODE_CONFIG_DIR } : {}),
+            Global.layerWith(process.env.FARCYSE_CONFIG_DIR ? { config: process.env.FARCYSE_CONFIG_DIR } : {}),
           ),
         ],
       }),
@@ -46,8 +46,8 @@ export const run = Effect.fnUntraced(function* (options: Options) {
 })
 
 const processEffect = Effect.fnUntraced(function* (options: Options) {
-  const inherited = process.env.OPENCODE_PTY_HANDOFF
-  delete process.env.OPENCODE_PTY_HANDOFF
+  const inherited = process.env.FARCYSE_PTY_HANDOFF
+  delete process.env.FARCYSE_PTY_HANDOFF
   const handoff =
     inherited === undefined
       ? undefined
@@ -85,8 +85,8 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       const environmentPassword = yield* Env.password
       // Keep the lease credential out of the environment inherited by tools.
       if (options.mode === "stdio") {
-        delete process.env.OPENCODE_PASSWORD
-        delete process.env.OPENCODE_SERVER_PASSWORD
+        delete process.env.FARCYSE_PASSWORD
+        delete process.env.FARCYSE_SERVER_PASSWORD
       }
       const password =
         options.mode === "service"
@@ -101,7 +101,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       const launch = start(
         {
           app: {
-            name: process.env.OPENCODE_CLIENT ?? OPENCODE_ARTIFACT,
+            name: process.env.FARCYSE_CLIENT ?? OPENCODE_ARTIFACT,
             version: OPENCODE_VERSION,
             channel: OPENCODE_CHANNEL,
           },
@@ -110,43 +110,46 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           cors: options.cors ?? config.cors,
           password,
           pty: { handoff },
-          simulation: truthy(process.env.OPENCODE_SIMULATE),
+          simulation: truthy(process.env.FARCYSE_SIMULATE),
           database: {
             path: databasePath(global.data),
           },
           models: {
-            url: process.env.OPENCODE_MODELS_URL,
-            file: process.env.OPENCODE_MODELS_PATH,
-            fetch: !truthy(process.env.OPENCODE_DISABLE_MODELS_FETCH),
+            url: process.env.FARCYSE_MODELS_URL,
+            file: process.env.FARCYSE_MODELS_PATH,
+            fetch: !truthy(process.env.FARCYSE_DISABLE_MODELS_FETCH),
           },
           config: {
-            directory: process.env.OPENCODE_CONFIG_DIR,
-            project: !truthy(
-              process.env.OPENCODE_CONFIG_PROJECT_DISABLE ?? process.env.OPENCODE_DISABLE_PROJECT_CONFIG,
-            ),
+            directory: process.env.FARCYSE_CONFIG_DIR,
+            project: !truthy(process.env.FARCYSE_CONFIG_PROJECT_DISABLE ?? process.env.FARCYSE_DISABLE_PROJECT_CONFIG),
+            agents: truthy(process.env.FARCYSE_ENABLE_AGENTS),
             // Config reads .claude only for skills; CLAUDE.md is gated under instructions.
-            claude: !(
-              truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE) ||
-              truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS)
-            ),
-            file: process.env.OPENCODE_CONFIG,
-            content: process.env.OPENCODE_CONFIG_CONTENT,
+            claude:
+              truthy(process.env.FARCYSE_ENABLE_CLAUDE_CODE) &&
+              !(
+                truthy(process.env.FARCYSE_DISABLE_CLAUDE_CODE) ||
+                truthy(process.env.FARCYSE_DISABLE_CLAUDE_CODE_SKILLS)
+              ),
+            file: process.env.FARCYSE_CONFIG,
+            content: process.env.FARCYSE_CONFIG_CONTENT,
           },
           instructions: {
-            claude: !(
-              truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE) ||
-              truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT)
-            ),
+            claude:
+              truthy(process.env.FARCYSE_ENABLE_CLAUDE_CODE) &&
+              !(
+                truthy(process.env.FARCYSE_DISABLE_CLAUDE_CODE) ||
+                truthy(process.env.FARCYSE_DISABLE_CLAUDE_CODE_PROMPT)
+              ),
           },
           windows: {
-            gitbash: process.env.OPENCODE_GIT_BASH_PATH,
+            gitbash: process.env.FARCYSE_GIT_BASH_PATH,
           },
           fs: {
-            filewatcher: !truthy(process.env.OPENCODE_FILEWATCHER_DISABLE ?? process.env.OPENCODE_DISABLE_FILEWATCHER),
+            filewatcher: !truthy(process.env.FARCYSE_FILEWATCHER_DISABLE ?? process.env.FARCYSE_DISABLE_FILEWATCHER),
             fff:
-              process.env.OPENCODE_DISABLE_FFF === undefined
+              process.env.FARCYSE_DISABLE_FFF === undefined
                 ? process.platform !== "win32"
-                : !truthy(process.env.OPENCODE_DISABLE_FFF),
+                : !truthy(process.env.FARCYSE_DISABLE_FFF),
           },
         },
         serviceOptions === undefined
@@ -185,7 +188,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
             return yield* Effect.fail(
               new Error(
                 `Managed service port ${port} on ${hostname} is already in use by ${owner ?? "another process"}. ` +
-                  "Configure another port with `opencode service set port <port>` and start the service again.",
+                  "Configure another port with `farcyse service set port <port>` and start the service again.",
                 { cause: error },
               ),
             )

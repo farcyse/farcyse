@@ -40,8 +40,8 @@ that the user says differ, for example when the bug is in another install.
 Collect these values when possible:
 
 - opencode version: run `opencode --version`.
-- Client: the TUI, the desktop app, `opencode run`, the web app, or a server
-  started with `opencode serve`.
+- Client: the TUI, the desktop app, `farcyse run`, the web app, or a server
+  started with `farcyse serve`.
 - Model and provider: the provider and model ID in use when the problem
   happened, if the problem involves a model.
 - Operating system: run `uname -a` on Unix-like systems, or `ver` on Windows.
@@ -53,7 +53,7 @@ Collect these values when possible:
   or release if the version output or environment reveals it.
 - Active plugins: the snapshot lists plugins from opencode config only. Also
   check `plugins` in `~/.config/opencode/cli.json` for terminal plugins, and
-  local plugin files under `.opencode/plugin/` or `.opencode/plugins/`. Record
+  local plugin files under `.farcyse/plugin/` or `.farcyse/plugins/`. Record
   plugin names and versions, and note if plugin status could not be determined.
 
 If a diagnostic command fails, include `Unavailable` with the reason instead of

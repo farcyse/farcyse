@@ -192,11 +192,11 @@ test("re-registered commands keep inline slash objects until their fields change
   try {
     const first = registered()
     setVersion(1)
-    expect(registered()?.opencode).toBe(first?.opencode)
+    expect(registered()?.farcyse).toBe(first?.farcyse)
     expect(registered()?.slash).toBe(first?.slash)
 
     setAliases(["d", "dm"])
-    expect(registered()?.opencode).not.toBe(first?.opencode)
+    expect(registered()?.farcyse).not.toBe(first?.farcyse)
     expect(command()?.slash?.aliases).toEqual(["d", "dm"])
   } finally {
     app.renderer.destroy()

@@ -16,7 +16,7 @@ const boot = Effect.gen(function* () {
   const server = yield* serveRoutes(
     {
       app: { version: "test" },
-      database: { path: path.join(dir.path, "opencode.db") },
+      database: { path: path.join(dir.path, "farcyse.db") },
       models: { fetch: false },
       fs: { filewatcher: false },
     },

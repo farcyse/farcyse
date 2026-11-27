@@ -1,6 +1,6 @@
 import { OpenCode, type OpenCodeEvent } from "@opencode/client"
 
-export const worktree = "/tmp/opencode"
+export const worktree = "/tmp/farcyse"
 export const directory = `${worktree}/packages/tui`
 
 export function json(data: unknown, init?: ResponseInit) {

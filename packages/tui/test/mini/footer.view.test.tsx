@@ -65,8 +65,8 @@ afterAll(async () => {
 async function nativeLightTheme() {
   await using tmp = await tmpdir()
   await Bun.write(`${tmp.path}/themes/mini-native-light.json`, JSON.stringify({ light: {} }))
-  const previous = process.env.OPENCODE_CONFIG_DIR
-  process.env.OPENCODE_CONFIG_DIR = tmp.path
+  const previous = process.env.FARCYSE_CONFIG_DIR
+  process.env.FARCYSE_CONFIG_DIR = tmp.path
   try {
     return await resolveRunTheme(
       {
@@ -79,8 +79,8 @@ async function nativeLightTheme() {
       { name: "mini-native-light" },
     )
   } finally {
-    if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR
-    else process.env.OPENCODE_CONFIG_DIR = previous
+    if (previous === undefined) delete process.env.FARCYSE_CONFIG_DIR
+    else process.env.FARCYSE_CONFIG_DIR = previous
   }
 }
 
@@ -1747,6 +1747,43 @@ test("direct footer submits slash autocomplete selections without dispatching sh
       { text: "/new ", parts: [], delivery: "steer" },
     ])
     expect(app.renderer.currentFocusedEditor?.plainText).toBe("/settings ")
+  } finally {
+    app.cleanup()
+  }
+})
+
+test("direct footer discovers and submits FarCyse local workflow commands", async () => {
+  const submits: RunPrompt[] = []
+  const app = await renderFooter({
+    commands: [
+      command({ name: "triage", description: "Inventory a local artifact" }),
+      command({ name: "sync", description: "Import a local inbox bundle" }),
+    ],
+    onSubmit(prompt) {
+      submits.push(prompt)
+      return true
+    },
+  })
+
+  try {
+    await app.renderOnce()
+    for (const [prefix, name, args] of [
+      ["/tri", "triage", "demo/http sample.har"],
+      ["/syn", "sync", "demo"],
+    ]) {
+      for (const key of prefix) app.mockInput.pressKey(key)
+      await app.renderOnce()
+      expect(app.captureCharFrame()).toContain("/" + name)
+      for (const key of name.slice(prefix.length - 1) + " " + args) app.mockInput.pressKey(key)
+      app.mockInput.pressEnter()
+      await app.renderOnce()
+      expect(submits.at(-1)).toEqual({
+        text: "/" + name + " " + args,
+        parts: [],
+        command: { name, arguments: args },
+        delivery: "steer",
+      })
+    }
   } finally {
     app.cleanup()
   }
