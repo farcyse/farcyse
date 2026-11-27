@@ -41,3 +41,7 @@ tsconfig.tsbuildinfo
 
 # Legal drafts pending review are kept outside the repository; never copy them in.
 legal-drafts-private/
+
+# Build and Python caches
+__pycache__/
+.bun-cache/
