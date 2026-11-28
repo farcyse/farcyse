@@ -13,6 +13,8 @@ import { ConfigFormatter } from "./config/formatter.js"
 import { ConfigLSP } from "./config/lsp.js"
 import { ConfigMCP } from "./config/mcp.js"
 import { ConfigModel } from "./config/model.js"
+import { ConfigModelTier } from "./config/model-tier.js"
+import { ConfigPlatform } from "./config/platform.js"
 import { ConfigPlugin } from "./config/plugin.js"
 import { ConfigPolicy } from "./config/policy.js"
 import { ConfigProvider } from "./config/provider.js"
@@ -32,6 +34,18 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   }),
   model: ConfigModel.Selection.pipe(optional).annotate({
     description: "Default model to use when no session or agent model is selected",
+  }),
+  model_fallbacks: ConfigModel.Selection.pipe(Schema.Array, optional).annotate({
+    description: "Fallback models to try when the selected model is unavailable or not in plan",
+  }),
+  model_tiers: ConfigModelTier.Info.pipe(optional).annotate({
+    description: "Named model tiers (fast, standard, reasoning) for budget-aware orchestration and delegation",
+  }),
+  platform: ConfigPlatform.Info.pipe(optional).annotate({
+    description: "Optional challenge platform adapter configuration for sync and submit workflows",
+  }),
+  flag_format: Schema.String.pipe(optional).annotate({
+    description: "Display format for contest flags (for example, CTF{...})",
   }),
   default_agent: Schema.String.pipe(optional).annotate({
     description: "Default primary agent to use when no session agent is selected",

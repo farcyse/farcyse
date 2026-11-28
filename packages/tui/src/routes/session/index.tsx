@@ -22,6 +22,7 @@ import { SplitBorder } from "../../ui/border"
 import { useSessionLinks } from "../../ui/session-link"
 import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
 import { Spinner, SPINNER_FRAMES } from "../../component/spinner"
+import { SetupDialogKey } from "../../component/setup"
 import { PatchDiff } from "../../component/patch-diff"
 import { useTheme, useThemes } from "../../context/theme"
 import {
@@ -628,15 +629,16 @@ export function Session(props: {
     restore()
   }
 
+  const dialog = useDialog()
   createEffect(() => {
     const current = prompt()
-    if (sent || !current || !synced() || !local.model.ready || !local.model.catalogReady) return
+    if (sent || dialog.key === SetupDialogKey || !current || !synced() || !local.model.ready || !local.model.catalogReady)
+      return
     if (!local.agent.current() || !local.model.current()) return
     if (!args.prompt || route.prompt?.text !== args.prompt || current.current.text !== args.prompt) return
     sent = true
     current.submit()
   })
-  const dialog = useDialog()
   const storage = useStorage()
   const [goUpsell, updateGoUpsell] = storage.store<{ lastSeenAt?: number; dontShow?: boolean }>("go-upsell", {
     initial: {},

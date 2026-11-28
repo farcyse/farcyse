@@ -1,6 +1,7 @@
+import path from "node:path"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
-import { run } from "@opencode/tui"
+import { run, type SetupWizard } from "@opencode/tui"
 import { Commands } from "../commands"
 import { Runtime } from "../../framework/runtime"
 import { Config } from "../../config"
@@ -34,6 +35,33 @@ export default Runtime.handler(Commands, (input) =>
           errors: [new CliError.ValidationError({ message: `No directory or command named "${requestedDirectory}"` })],
         })
       process.chdir(requestedDirectory)
+    }
+    let setup: SetupWizard | undefined
+    if (requestedServer === undefined && process.stdin.isTTY && process.stdout.isTTY && !process.env.CI) {
+      const { loadSetup, saveSetup, saveKickoff, shouldStartSetup } = yield* Effect.promise(
+        () => import("../../services/setup"),
+      )
+      const global = yield* Global.Service
+      const directory = process.cwd()
+      const auto = shouldStartSetup(directory, {
+        stdinTTY: process.stdin.isTTY,
+        stdoutTTY: process.stdout.isTTY,
+        noWizard: input.noWizard,
+      })
+      setup = {
+        startupDirectory: auto ? directory : undefined,
+        load: loadSetup,
+        initialize: async (directory) => {
+          const { initialize } = await import("./init")
+          await initialize(directory, false, "workspace")
+        },
+        save: (directory, form) => saveSetup(directory, path.join(global.config, "setup-secrets"), form),
+        doctor: async (directory) => {
+          const { runDoctor, summarizeDoctor } = await import("./doctor")
+          return summarizeDoctor(await runDoctor(directory))
+        },
+        kickoff: saveKickoff,
+      }
     }
     const preflight = UpdatePreflight.make()
     yield* Effect.addFinalizer(() => Effect.promise(() => preflight.close()))
@@ -70,7 +98,10 @@ export default Runtime.handler(Commands, (input) =>
       session !== undefined &&
       (yield* Effect.tryPromise({
         try: () =>
-          findSession(OpenCode.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) }), session),
+          findSession(
+            OpenCode.make({ baseUrl: server.endpoint.url, headers: Service.headers(server.endpoint) }),
+            session,
+          ),
         catch: (cause) => new Error(errorMessage(cause)),
       })) !== undefined
     const updater = yield* Updater.Service
@@ -132,6 +163,7 @@ export default Runtime.handler(Commands, (input) =>
         prompt: Option.getOrUndefined(input.prompt),
         auto: input.auto || input.yolo || input.dangerouslySkipPermissions,
       },
+      setup,
       config: {
         path: config.path,
         get: () => runPromise(config.get()),

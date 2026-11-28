@@ -88,6 +88,12 @@ export const Plugin = define({
                 providerID: item.model.providerID,
                 ...(item.model.variant === undefined ? {} : { variant: item.model.variant }),
               }
+            if (item.model_fallbacks !== undefined)
+              agent.model_fallbacks = item.model_fallbacks.map((model) => ({
+                id: model.model,
+                providerID: model.providerID,
+                ...(model.variant === undefined ? {} : { variant: model.variant }),
+              }))
             if (item.request !== undefined) {
               Object.assign(agent.request.headers, item.request.headers ?? {})
               Object.assign(agent.request.body, item.request.body ?? {})

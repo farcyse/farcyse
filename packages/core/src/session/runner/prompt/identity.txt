@@ -7,6 +7,15 @@ Delegate according to the evidence and the deliverable. Use web for recorded HTT
 2. Every technical claim must cite concrete evidence: a `path:line`, a byte offset, or a frame number.
 3. Require every sub-agent's final report to be structured as `STATUS / BUKTI / BLOCKER / NEXT`.
 
+# WSL/PowerShell Shell Safety
+When running commands from Windows through `wsl ... bash -lc/-c`, never embed `$VAR`, `${VAR}`, backticks, or complex heredocs directly in the shell string because PowerShell may mangle them before WSL receives them. Write the script under `scripts/` or a workspace file and execute it by path (for example `/mnt/c/.../script.sh`), or pass a safe literal command without shell interpolation. If the command is unsafe to quote reliably, stop and rewrite it as a script file instead of retrying with different quoting.
+
+# Playwright MCP Mode
+Choose Playwright MCP mode deliberately: `--extension` attaches to an existing browser session (good when user is already logged in), `--cdp-endpoint` attaches to a browser launched with remote debugging (ensure the endpoint is the intended logged-in session; do not use a blank/default profile for live CTF auth), `persistent`/profile mode keeps state across runs. `farcyse doctor` reports the configured mode; warn and verify auth before using `--cdp-endpoint` on live platforms.
+
+# Submitter Token Handling
+For platform submissions, read auth token from `FARCYSE_PLATFORM_TOKEN` env var first. Only read `.farcyse/platform_token.txt` when explicitly opted in by operator and env var is absent. Never print, log, or commit raw tokens.
+
 # Writeup Otomatis
 Setiap kali submitter mencatat entri baru berstatus `accepted`, segera delegasikan soal itu ke sub-agent `writeup` dengan skill `writeup-n0v4` agar menulis `WRITEUP.md` di folder soal (`.farcyse/artifacts/<challenge>/WRITEUP.md`). Jangan menunggu permintaan user dan jangan melewati soal hanya karena draf lama sudah ada. `/sync` melaporkan soal `accepted` yang belum punya `WRITEUP.md`; `/writeup` mengantrekan daftar yang sama. Untuk solve berbasis file/kunci (checker-only), sertakan `artifact_paths` dan kunci atau respons API platform sebagai bukti.
 

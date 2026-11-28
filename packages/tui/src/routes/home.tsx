@@ -15,6 +15,8 @@ import { useTheme } from "../context/theme"
 import { useUpdateNotification } from "../context/update-notification"
 import { useExit } from "../context/exit"
 import { FadeInText } from "../component/fade-in-text"
+import { SetupDialogKey } from "../component/setup"
+import { useDialog } from "../ui/dialog"
 
 let once = false
 const placeholder = {
@@ -31,6 +33,7 @@ export function Home() {
   const editor = useEditorContext()
   const data = useData()
   const location = useLocation()
+  const dialog = useDialog()
   const dimensions = useTerminalDimensions()
   const [logoWidth, setLogoWidth] = createSignal(0)
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
@@ -68,7 +71,7 @@ export function Home() {
   // Wait for everything submit needs before auto-submitting --prompt; it runs once.
   createEffect(() => {
     const r = ref()
-    if (sent) return
+    if (sent || dialog.key === SetupDialogKey) return
     if (!r) return
     if (!local.model.ready || !local.model.catalogReady) return
     if (!local.agent.current() || !local.model.current()) return

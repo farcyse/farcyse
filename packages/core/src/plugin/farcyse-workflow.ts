@@ -3,6 +3,7 @@ export * as FarcyseWorkflowPlugin from "./farcyse-workflow.js"
 import { createHash, randomUUID } from "node:crypto"
 import { constants, createReadStream } from "node:fs"
 import {
+  appendFile,
   copyFile,
   lstat,
   mkdir,
@@ -31,6 +32,7 @@ import { Session } from "../session.js"
 import { artifactDirectory } from "./farcyse-output.js"
 
 import { updateLedger, type FlagEvent } from "./farcyse-ledger.js"
+import { getPlatformAdapter, parsePlatformConfig } from "./farcyse-platform.js"
 
 const fixturePrefix = "playwright_fixture_"
 // Browser tools exposed by the Playwright fixture MCP. Anything else under `playwright_fixture_` stays blocked.
@@ -58,6 +60,10 @@ const readonlyBrowserTools = new Set([fixturePrefix + "browser_snapshot", fixtur
 const uploadTool = fixturePrefix + "browser_file_upload"
 const bundleID = /^[a-z0-9][a-z0-9_-]{0,63}$/u
 const deviceName = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/iu
+const legacyManifestError =
+  "Legacy .farcyse/artifacts/manifest.json detected (object/sync manifest format). Move it to .farcyse/artifacts/sync-manifest.json and rebuild the artifact manifest with `farcyse manifest rebuild`."
+const sha256Pattern = /^[0-9a-f]{64}$/u
+const metricsFileName = "metrics.jsonl"
 
 
 export const Plugin = define({
@@ -114,15 +120,24 @@ export const Plugin = define({
         description: "Import a local inbox bundle or report the local candidate review queue [bundle-id]",
         execute: Effect.fn(function* ({ sessionID, prompt, delivery }) {
           const input = prompt.text.trim()
+          const entries = yield* config.entries()
+          const platform = parsePlatformConfig(Config.latest(entries, "platform" as any))
           const summary = yield* localIO(async (signal) => {
             if (input) return await importBundle(project, state, artifacts, input, global.state, signal)
+            if (platform) {
+              const adapter = getPlatformAdapter(platform)
+              const manifest = adapter.syncManifest({ project, config: platform, at: new Date().toISOString() })
+              await mkdir(artifacts, { recursive: true })
+              await writeFile(syncManifestPath(artifacts), JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 })
+            }
             const records = await updateLedger(artifacts, global.data)
             const count = records.filter((row) => row.status === "candidate").length
             const pending = await pendingWriteups(artifacts, records)
             const queue = pending.length
               ? ` Writeup queue: ${pending.length} accepted challenge(s) missing WRITEUP.md (${pending.join(", ")}).`
               : ""
-            return `Local review queue: ${count} candidate record(s) in ${path.join(state, "flags.jsonl")}.${queue}`
+            const platformNote = platform ? ` Platform: ${platform.type} (sync-manifest.json updated).` : ""
+            return `Local review queue: ${count} candidate record(s) in ${path.join(state, "flags.jsonl")}.${queue}${platformNote}`
           })
           yield* session.synthetic({ sessionID, text: summary, description: summary, delivery, resume: false })
         }),
@@ -149,18 +164,35 @@ export const Plugin = define({
 
     yield* ctx.tool.hook("execute.before", (event) =>
       Effect.gen(function* () {
-        const id = event.tool.replaceAll(".", "_")
-        if (!id.startsWith(fixturePrefix)) return
-        if (!browserTools.has(id))
+        const tool = event.tool.replaceAll(".", "_")
+        const shellCommand = shellInput(event.tool, event.input)
+        if (shellCommand) {
+          const guard = wslShellGuard(shellCommand)
+          if (guard) return yield* new ToolFailure({ message: guard })
+        }
+        if (!tool.startsWith(fixturePrefix)) return
+        if (!browserTools.has(tool))
           return yield* new ToolFailure({
             message: "Unknown Playwright fixture tool",
           })
-        if (id === uploadTool) event.input = resolveUploadPaths(event.input, location.directory)
-        else if (readonlyBrowserTools.has(id)) event.input = {}
+        if (tool === uploadTool) event.input = resolveUploadPaths(event.input, location.directory)
+        else if (readonlyBrowserTools.has(tool)) event.input = {}
       }),
     )
     yield* ctx.tool.hook("execute.after", (event) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        const meta = event.status === "completed" ? event.result.metadata : event.error.metadata
+        yield* recordMetric(state, {
+          ts: new Date().toISOString(),
+          sessionID: event.sessionID,
+          agent: typeof meta?.agent === "string" ? meta.agent : undefined,
+          model: typeof meta?.model === "string" ? meta.model : undefined,
+          tool: event.tool,
+          status: event.status,
+          duration_ms:
+            typeof meta?.duration_ms === "number" ? meta.duration_ms : typeof meta?.duration === "number" ? meta.duration : undefined,
+          outcome: event.status,
+        })
         if (event.status !== "completed" || !browserTools.has(event.tool.replaceAll(".", "_"))) return
         event.result = {
           ...event.result,
@@ -254,7 +286,7 @@ async function importBundle(
   const entries = await readdir(source, { withFileTypes: true })
   if (!entries.length || entries.some((entry) => !entry.isFile()))
     throw new Error("A local inbox bundle must contain regular files in one directory")
-  const known = await readManifest(artifacts)
+  const known = await readArtifactManifest(artifacts)
   const bySha = new Map(known.map((record) => [record.sha256, record]))
   const records: ArtifactRecord[] = []
   const staging = await mkdtemp(path.join(directory, ".sync-"))
@@ -289,7 +321,7 @@ async function importBundle(
     signal.throwIfAborted()
     if (staged.length) await rename(staging, target)
     else await rmdir(staging)
-    if (records.length) await writeManifest(artifacts, [...known, ...records])
+    if (records.length) await writeArtifactManifest(artifacts, [...known, ...records])
   } catch (error) {
     for (const file of staged) {
       await unlink(file).catch((cause: unknown) => {
@@ -303,7 +335,7 @@ async function importBundle(
   return `Imported ${entries.length - deduplicated} file(s) into .farcyse/artifacts/${slug}${skipped}`
 }
 
-interface ArtifactRecord {
+export interface ArtifactRecord {
   challenge_id: number | string | null
   path: string
   sha256: string
@@ -342,46 +374,223 @@ async function hashFile(file: string, signal: AbortSignal) {
   return { sha256: hash.digest("hex"), size, header }
 }
 
-function manifestPath(artifacts: string) {
+export function artifactManifestPath(artifacts: string) {
   return path.join(artifacts, "manifest.json")
 }
 
-async function readManifest(artifacts: string): Promise<ArtifactRecord[]> {
-  const raw = await readFile(manifestPath(artifacts), "utf8").catch((error: unknown) => {
+export function syncManifestPath(artifacts: string) {
+  return path.join(artifacts, "sync-manifest.json")
+}
+
+function isArtifactRecord(value: unknown): value is ArtifactRecord {
+  if (!isRecord(value)) return false
+  const id = value.challenge_id
+  if (id !== null && typeof id !== "number" && typeof id !== "string") return false
+  if (typeof value.path !== "string" || !value.path) return false
+  if (typeof value.sha256 !== "string" || !sha256Pattern.test(value.sha256)) return false
+  if (typeof value.size !== "number" || !Number.isInteger(value.size) || value.size < 0) return false
+  if (value.role !== "original" && value.role !== "derived") return false
+  if (value.parent_sha !== null && (typeof value.parent_sha !== "string" || !sha256Pattern.test(value.parent_sha)))
+    return false
+  return true
+}
+
+function assertArtifactRecords(value: unknown): ArtifactRecord[] {
+  if (!Array.isArray(value)) {
+    if (isRecord(value) && ("challenges" in value || "url" in value)) throw new Error(legacyManifestError)
+    throw new Error("Expected an array of ArtifactRecord in .farcyse/artifacts/manifest.json")
+  }
+  value.forEach((item, index) => {
+    if (!isArtifactRecord(item))
+      throw new Error(`Invalid ArtifactRecord at index ${index} in .farcyse/artifacts/manifest.json`)
+  })
+  return value
+}
+
+export async function readArtifactManifest(artifacts: string): Promise<ArtifactRecord[]> {
+  const raw = await readFile(artifactManifestPath(artifacts), "utf8").catch((error: unknown) => {
     if (!isRecord(error) || error.code !== "ENOENT") throw error
     return undefined
   })
   if (raw === undefined) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error("Invalid JSON in .farcyse/artifacts/manifest.json")
+  }
+  return assertArtifactRecords(parsed)
+}
+
+export async function readSyncManifest(artifacts: string) {
+  const raw = await readFile(syncManifestPath(artifacts), "utf8").catch((error: unknown) => {
+    if (!isRecord(error) || error.code !== "ENOENT") throw error
+    return undefined
+  })
+  if (raw === undefined) return undefined
   const parsed = JSON.parse(raw)
-  if (!Array.isArray(parsed)) throw new Error("Expected an array in .farcyse/artifacts/manifest.json")
+  if (!isRecord(parsed) || Array.isArray(parsed))
+    throw new Error("Expected an object in .farcyse/artifacts/sync-manifest.json")
   return parsed
+}
+
+export interface WriteupJob {
+  ts: string
+  challenge_id: string
+  status: "queued" | "running" | "done" | "failed"
+  path: string
+  error?: string
+}
+
+export interface MetricEvent {
+  ts: string
+  sessionID?: string
+  agent?: string
+  model?: string
+  tool?: string
+  status: string
+  duration_ms?: number
+  outcome?: string
+}
+
+export async function appendMetric(state: string, event: MetricEvent) {
+  await mkdir(state, { recursive: true })
+  const file = path.join(state, metricsFileName)
+  await appendFile(file, JSON.stringify(event) + "\n", { mode: 0o600 })
+}
+
+function recordMetric(state: string, event: MetricEvent) {
+  return Effect.tryPromise({
+    try: () => appendMetric(state, event),
+    catch: (error) => error,
+  }).pipe(Effect.ignore)
+}
+
+export function writeupJobsPath(state: string) {
+  return path.join(state, "writeup-jobs.jsonl")
+}
+
+async function readWriteupJobs(state: string): Promise<WriteupJob[]> {
+  const raw = await readFile(writeupJobsPath(state), "utf8").catch((error: unknown) => {
+    if (!isRecord(error) || error.code !== "ENOENT") throw error
+    return undefined
+  })
+  if (raw === undefined) return []
+  return raw
+    .trimEnd()
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((line) => {
+      try {
+        const value = JSON.parse(line)
+        if (!isRecord(value) || typeof value.challenge_id !== "string" || typeof value.status !== "string") return []
+        if (!["queued", "running", "done", "failed"].includes(value.status)) return []
+        return [
+          {
+            ts: typeof value.ts === "string" ? value.ts : "",
+            challenge_id: value.challenge_id,
+            status: value.status as WriteupJob["status"],
+            path: typeof value.path === "string" ? value.path : `.farcyse/artifacts/${value.challenge_id}/WRITEUP.md`,
+            ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
+          },
+        ]
+      } catch {
+        return []
+      }
+    })
+}
+
+function latestWriteupJobs(jobs: WriteupJob[]) {
+  const latest = new Map<string, WriteupJob>()
+  for (const job of jobs) latest.set(job.challenge_id, job)
+  return latest
+}
+
+async function appendWriteupJobs(state: string, jobs: WriteupJob[]) {
+  if (!jobs.length) return
+  await mkdir(state, { recursive: true })
+  await using _ = await Flock.acquire("farcyse.writeup-jobs:" + state, {
+    dir: path.join(Global.Path.data, "locks"),
+  })
+  const file = writeupJobsPath(state)
+  const text = jobs.map((job) => JSON.stringify(job) + "\n").join("")
+  await writeFile(file, text, { flag: "a", mode: 0o600 })
+}
+
+export async function queueWriteupJobs(artifacts: string, records: FlagEvent[]) {
+  const state = path.dirname(artifacts)
+  const folders = new Set((await readArtifactManifest(artifacts)).map((record) => String(record.challenge_id)))
+  const accepted = records.filter((row) => row.status === "accepted" && row.challenge_id !== null)
+  const ids = [...new Set(accepted.map((row) => String(row.challenge_id)))]
+  const existing = latestWriteupJobs(await readWriteupJobs(state))
+  const queued: WriteupJob[] = []
+  for (const id of ids) {
+    const folder = folders.has(id) ? id : canonicalSlug(id)
+    const target = path.join(artifacts, folder, "WRITEUP.md")
+    const exists = await lstat(target).then(
+      () => true,
+      (error: unknown) => {
+        if (!isRecord(error) || error.code !== "ENOENT") throw error
+        return false
+      },
+    )
+    if (exists) {
+      const prev = existing.get(id)
+      if (prev?.status !== "done") {
+        const job: WriteupJob = { ts: new Date().toISOString(), challenge_id: id, status: "done", path: target }
+        existing.set(id, job)
+        queued.push(job)
+      }
+      continue
+    }
+    const prev = existing.get(id)
+    if (prev?.status === "queued" || prev?.status === "running") continue
+    const job: WriteupJob = { ts: new Date().toISOString(), challenge_id: id, status: "queued", path: target }
+    existing.set(id, job)
+    queued.push(job)
+  }
+  await appendWriteupJobs(state, queued)
+  return [...existing.values()].filter((job) => {
+    if (job.status !== "queued" && job.status !== "failed") return false
+    return accepted.some((row) => String(row.challenge_id) === job.challenge_id)
+  })
 }
 
 // Accepted entries whose challenge folder has no WRITEUP.md yet; the manifest supplies the folder names.
 async function pendingWriteups(artifacts: string, records: FlagEvent[]) {
-  const folders = new Set((await readManifest(artifacts)).map((record) => String(record.challenge_id)))
-  const accepted = records.filter((row) => row.status === "accepted" && row.challenge_id !== null)
-  const ids = [...new Set(accepted.map((row) => String(row.challenge_id)))]
-  const pending = await Promise.all(
-    ids.map(async (id) => {
-      const folder = folders.has(id) ? id : canonicalSlug(id)
-      const exists = await lstat(path.join(artifacts, folder, "WRITEUP.md")).then(
-        () => true,
-        (error: unknown) => {
-          if (!isRecord(error) || error.code !== "ENOENT") throw error
-          return false
-        },
-      )
-      return exists ? undefined : folder
-    }),
-  )
-  return pending.filter((id): id is string => id !== undefined)
+  const jobs = await queueWriteupJobs(artifacts, records)
+  return jobs.map((job) => path.basename(path.dirname(job.path)))
 }
 
-async function writeManifest(artifacts: string, records: ArtifactRecord[]) {
+export async function writeArtifactManifest(artifacts: string, records: ArtifactRecord[]) {
+  assertArtifactRecords(records)
+  await mkdir(artifacts, { recursive: true })
   const temporary = path.join(artifacts, `.manifest-${randomUUID()}`)
   await writeFile(temporary, JSON.stringify(records, null, 2) + "\n", { flag: "wx" })
-  await rename(temporary, manifestPath(artifacts))
+  await rename(temporary, artifactManifestPath(artifacts))
+}
+
+function shellInput(tool: string, input: unknown) {
+  const id = tool.replaceAll(".", "_")
+  if (!["shell", "bash", "kali_tmux"].includes(id)) return undefined
+  if (!isRecord(input)) return undefined
+  if (typeof input.command === "string") return input.command
+  if (typeof input.cmd === "string") return input.cmd
+  if (Array.isArray(input.command) && input.command.every((part) => typeof part === "string"))
+    return input.command.join(" ")
+  return undefined
+}
+
+export function wslShellGuard(command: string) {
+  const normalized = command.toLowerCase()
+  if (!/\bwsl(?:\.exe)?\b/u.test(normalized)) return undefined
+  if (!/\b(?:bash|sh)\b[^\n|&;]*(?:\s|^)-(?:lc|c)\b/u.test(normalized)) return undefined
+  if (!/[$`]|<<-?\s*['"]?\w+/u.test(command)) return undefined
+  return (
+    "Blocked unsafe WSL shell invocation: on Windows, do not pass $VAR, ${VAR}, backticks, or complex heredocs through " +
+    "`wsl ... bash -lc/-c '...'` from PowerShell. Write the script under scripts/ and run it via `/mnt/c/...` or " +
+    "pass a safe literal command without shell interpolation."
+  )
 }
 
 // The Playwright upload tool only accepts absolute paths; a relative path silently falls back to

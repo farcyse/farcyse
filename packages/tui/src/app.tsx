@@ -68,6 +68,8 @@ import { useConnected } from "./component/use-connected"
 import { DialogMcp } from "./component/dialog-mcp"
 import { DialogUsage } from "./component/usage"
 import { DialogStatus } from "./component/dialog-status"
+import { DialogSetup } from "./component/dialog-setup"
+import { SetupDialogKey, type SetupWizard } from "./component/setup"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
 import { DialogPair } from "./component/dialog-pair"
@@ -201,6 +203,7 @@ export type TuiInput = {
   args: Args
   config: Config.Interface
   updater?: UpdateSource
+  setup?: SetupWizard
   packages: PackageSource
   environment?: Readonly<Record<string, string>>
   terminalHandoff?: () => Promise<
@@ -439,7 +442,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                                                 packages={input.packages}
                                                                                 directories={pluginDirectories}
                                                                               >
-                                                                                <App />
+                                                                                <App setup={input.setup} />
                                                                               </PluginProvider>
                                                                             </PanelProvider>
                                                                           </UpdateNotificationProvider>
@@ -493,7 +496,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
   })
 })
 
-function App() {
+function App(props: { setup?: SetupWizard }) {
   const app = useTuiApp()
   const startup = useTuiStartup()
   const config = useConfig()
@@ -682,7 +685,33 @@ function App() {
 
   const args = useArgs()
   const startupPrompt = args.prompt ? { text: args.prompt, files: [], agents: [], pasted: [] } : undefined
+  function openSetup(directory: string) {
+    const service = props.setup
+    if (!service) return
+    dialog.replace(
+      () => (
+        <DialogSetup
+          directory={directory}
+          service={service}
+          onKickoff={(draft) => {
+            const composer = promptRef.current
+            if (!composer) {
+              toast.show({ variant: "warning", message: "Pilihan kickoff tersimpan. Buka chat untuk menyiapkan draf." })
+              return
+            }
+            composer.setMode("normal")
+            const current = composer.current
+            composer.set({ ...current, text: current.text ? current.text + "\n\n" + draft : draft })
+          }}
+        />
+      ),
+      undefined,
+      { key: SetupDialogKey },
+    )
+  }
+
   onMount(() => {
+    if (props.setup?.startupDirectory) openSetup(props.setup.startupDirectory)
     batch(() => {
       if (args.agent) local.agent.set(args.agent)
       if (args.model) {
@@ -1101,6 +1130,17 @@ function App() {
         },
         category: "System",
       },
+      ...(props.setup && route.data.type !== "plugin"
+        ? [
+            {
+              name: "farcyse.setup",
+              title: "Setup workspace FarCyse",
+              slash: { name: "setup" },
+              run: () => openSetup(location.ref?.directory ?? data.location.default().directory),
+              category: "System",
+            },
+          ]
+        : []),
       ...(updater.open
         ? [
             {

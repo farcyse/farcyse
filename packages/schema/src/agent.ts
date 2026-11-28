@@ -24,6 +24,7 @@ export const Info = Schema.Struct({
   id: ID,
   name: Name,
   model: Model.Ref.pipe(optional),
+  model_fallbacks: Model.Ref.pipe(Schema.Array, optional),
   request: Provider.Request,
   system: Schema.String.pipe(optional),
   /**

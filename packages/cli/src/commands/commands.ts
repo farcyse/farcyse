@@ -89,10 +89,22 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       Flag.optional,
     ),
     prompt: Flag.String("prompt").pipe(Flag.withDescription("Prompt to use"), Flag.optional),
+    noWizard: Flag.Boolean("no-wizard").pipe(
+      Flag.withDescription("Skip the FarCyse workspace setup wizard at startup"),
+      Flag.withDefault(false),
+    ),
   },
   commands: [
     Spec.make("doctor", { description: "Check the local and WSL toolchains" }),
     Spec.make("status", { description: "Summarize the local challenge ledger and artifacts" }),
+    Spec.make("manifest", {
+      description: "Manage FarCyse artifact manifests",
+      commands: [
+        Spec.make("rebuild", {
+          description: "Rebuild .farcyse/artifacts/manifest.json from artifact files",
+        }),
+      ],
+    }),
     Spec.make("init", {
       description: "Create a FarCyse project in the current directory",
       params: {

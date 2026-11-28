@@ -42,6 +42,12 @@ test("status summarizes the deduped ledger, manifest, and blocked folders", asyn
     accepted: { total: 2, personal: 1, team: 1 },
     candidates: 1,
     blocked: 1,
+    missingWriteups: 2,
+    failedWriteupJobs: 0,
+    runningWriteupJobs: 0,
+    duplicateAcceptedFlags: 0,
+    schemaInvalidFlags: 0,
+    activeBlockers: ["one"],
     bytes: 3000 + Buffer.byteLength(deadends),
     originals: 2,
     derived: 1,
@@ -50,6 +56,9 @@ test("status summarizes the deduped ledger, manifest, and blocked folders", asyn
   expect(format(report)).toContain("Accepted:   2 (1 personal, 1 team)")
   expect(format(report)).toContain("Candidates: 1")
   expect(format(report)).toContain("Blocked:    1")
+  expect(format(report)).toContain("Writeups:   2 missing, 0 failed, 0 running")
+  expect(format(report)).toContain("Flags:      0 duplicate accepted, 0 schema-invalid")
+  expect(format(report)).toContain("Blockers:   one")
   expect(format(report)).toContain("2 original, 1 derived (deduped)")
 })
 
@@ -61,6 +70,12 @@ test("status reports zeroes before a project is initialized", async () => {
     accepted: { total: 0, personal: 0, team: 0 },
     candidates: 0,
     blocked: 0,
+    missingWriteups: 0,
+    failedWriteupJobs: 0,
+    runningWriteupJobs: 0,
+    duplicateAcceptedFlags: 0,
+    schemaInvalidFlags: 0,
+    activeBlockers: [],
     bytes: 0,
     originals: 0,
     derived: 0,
@@ -106,3 +121,42 @@ test("the status command prints the summary without starting a server", async ()
   expect(stdout).toContain("Accepted:   1 (1 personal, 0 team)")
   expect(stdout).toContain("Blocked:    1")
 }, 30_000)
+
+test("status reports duplicate accepted and schema-invalid flags and running jobs", async () => {
+  await using root = await tmpdir()
+  const state = path.join(root.path, ".farcyse")
+  const artifacts = path.join(state, "artifacts")
+  await mkdir(path.join(artifacts, "9"), { recursive: true })
+  await writeFile(
+    path.join(state, "flags.jsonl"),
+    [
+      JSON.stringify({ challenge_id: 9, flag: "CTF{dup}", status: "accepted", source: "solver", api_response: { ok: true } }),
+      JSON.stringify({ challenge_id: 9, flag: "CTF{dup}", status: "accepted", source: "team", api_response: { ok: true } }),
+      "not json",
+      JSON.stringify({ challenge_id: 9, status: "accepted", source: "solver" }),
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
+    path.join(artifacts, "manifest.json"),
+    JSON.stringify([{ challenge_id: 9, path: "9/a.bin", sha256: "a".repeat(64), size: 1, role: "original", parent_sha: null }]),
+  )
+  await writeFile(
+    path.join(state, "writeup-jobs.jsonl"),
+    JSON.stringify({ ts: "2026-11-28T00:00:00Z", challenge_id: "9", status: "running", path: ".farcyse/artifacts/9/WRITEUP.md" }) + "\n",
+  )
+  await writeFile(path.join(artifacts, "9", "deadends.md"), "BLOCKED: stuck\n")
+
+  const report = await collect(root.path)
+  expect(report.duplicateAcceptedFlags).toBe(1)
+  expect(report.schemaInvalidFlags).toBe(2)
+  expect(report.runningWriteupJobs).toBe(1)
+  expect(report.failedWriteupJobs).toBe(0)
+  expect(report.missingWriteups).toBe(1)
+  expect(report.activeBlockers).toEqual(["9"])
+  const out = format(report)
+  expect(out).toContain("1 duplicate accepted, 2 schema-invalid")
+  expect(out).toContain("1 missing, 0 failed, 1 running")
+  expect(out).toContain("Blockers:   9")
+})
+

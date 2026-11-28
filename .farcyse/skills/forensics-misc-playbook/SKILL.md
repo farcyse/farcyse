@@ -17,7 +17,18 @@ Sebelum menjalankan alat apa pun, pastikan alat itu benar-benar tersedia. Jangan
 | Parsing PCAP | — | `tshark` | `dpkt`/`scapy` bila terpasang, atau parse header pcap manual |
 | Steganografi | — | `zsteg`/`steghide` | baca kanal LSB dengan `struct`/`PIL` |
 
-Time-box setelah exact string scan (`strings`/`grep` byte) = 0: jika scan tidak menemukan apa pun, hentikan pencarian itu segera. Jangan ulangi scan yang sama dengan tool berbeda; catat hasil negatifnya di `deadends.md`.
+## Triage Before Bruteforce
+
+Kerjakan triage dulu sebelum bruteforce atau cracking:
+
+1. Identifikasi tipe/format nyata: `file`, magic bytes, ukuran, struktur kontainer, metadata, dan string yang bisa dibaca.
+2. Kumpulkan bukti konteks: nama file, path, timestamp, EXIF, protokol/stream, objek embedded, dan petunjuk password/format dari soal.
+3. Jalankan exact-string/metadata scan cepat: `strings -a -n 6`, **scan UTF-16LE juga** (`strings -el` / `strings -a -el`), `exiftool`, `fls`, metadata PCAP, atau parser format yang relevan.
+4. Untuk disk/FS forensics, cek **unallocated space / deleted entries** sebelum cracking: `mmls`, `fls -rd`, `blkls`/carve unallocated, lalu scan artefak hasil carve.
+5. Untuk PNG/gambar, cek **metadata/chunk structure dulu sebelum OCR/bruteforce**: `exiftool -a -G1 -s`, `pngcheck -v`, chunk list (`IHDR/tEXt/zTXt/iTXt/eXIf/tIME`), `zsteg` bila relevan; baru OCR jika bukti visual/teks memang ada.
+6. Hanya setelah triage memberi bukti format/kunci yang spesifik, pilih bruteforce yang sempit dan time-boxed. Jangan mulai dari wordlist besar tanpa indikator.
+
+Time-box setelah exact string scan (`strings`/`grep` byte) = 0: jika scan tidak menemukan apa pun, hentikan pencarian itu segera. Jangan ulangi scan yang sama dengan tool berbeda; catat hasil negatifnya di `deadends.md`. Jangan lanjut ke bruteforce tanpa bukti format yang lebih spesifik.
 
 1. Catat ukuran dan SHA-256 asli. Kerjakan salinan dengan nama baru. Untuk setiap turunan, simpan hash induk, offset, panjang, dan operasi yang menghasilkan file itu.
 2. Bandingkan hasil `file`, magic bytes, dan struktur internal. Jika header rusak, cari pembanding dari format dan varian yang sama. Ubah hanya byte yang didukung bukti pada salinan. Catat offset dan hex sebelum/sesudah, lalu periksa struktur hingga akhir file serta checksum internal bila ada.

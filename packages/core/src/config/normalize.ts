@@ -149,6 +149,7 @@ export function normalize(input: unknown): Result {
       model: migratedSmallModel,
       ...legacyAgents.title,
     }
+  normalizeModelFallbacks(input, encoded, diagnostics)
   const modeAgents = mapValues(decodeMap(input.mode, ConfigAgentV1.Info, ["mode"], diagnostics, decodeValue), (value) =>
     canonical(ConfigAgent.Info, ConfigMigrateV1.migrateAgent({ ...value, mode: "primary" })),
   )
@@ -224,6 +225,8 @@ export function normalize(input: unknown): Result {
   const nativeAtomic = {
     $schema: Info.fields.$schema,
     shell: Info.fields.shell,
+    platform: Info.fields.platform,
+    flag_format: Info.fields.flag_format,
     default_agent: Info.fields.default_agent,
     share: Info.fields.share,
     enterprise: Info.fields.enterprise,
@@ -357,6 +360,39 @@ function normalizeMcpTimeout(
     if (leaf === undefined) return
     overlay(timeout, key, leaf, [...path, key], diagnostics)
   })
+}
+
+function normalizeModelFallbacks(
+  input: Record<string, unknown>,
+  encoded: Record<string, unknown>,
+  diagnostics: Diagnostic[],
+) {
+  const decodeSelection = (value: unknown, path: string[]) => {
+    if (typeof value === "string") return ConfigMigrateV1.modelSelection(value)
+    return decodeEncoded(ConfigModel.Selection, value, path, diagnostics)
+  }
+
+  if (own(input, "model") && Array.isArray(input.model)) {
+    const items = input.model
+      .map((item, index) => decodeSelection(item, ["model", String(index)]))
+      .filter((item): item is NonNullable<typeof item> => item !== undefined)
+    if (items.length > 0 && !own(encoded, "model")) encoded.model = items[0]
+    if (items.length > 1) {
+      const fallbacks = items.slice(1)
+      const existing = Array.isArray(input.model_fallbacks) ? input.model_fallbacks : []
+      input.model_fallbacks = [...fallbacks, ...existing]
+    }
+  }
+
+  if (!own(input, "model_fallbacks")) return
+  if (!Array.isArray(input.model_fallbacks)) {
+    invalid(["model_fallbacks"], diagnostics)
+    return
+  }
+  const fallbacks = input.model_fallbacks
+    .map((item, index) => decodeSelection(item, ["model_fallbacks", String(index)]))
+    .filter((item): item is NonNullable<typeof item> => item !== undefined)
+  if (fallbacks.length || input.model_fallbacks.length === 0) encoded.model_fallbacks = fallbacks
 }
 
 function normalizeCompaction(

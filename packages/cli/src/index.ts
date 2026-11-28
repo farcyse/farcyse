@@ -52,6 +52,9 @@ const Handlers = Runtime.handlers(Commands, {
   $: () => import("./commands/handlers/default"),
   doctor: () => import("./commands/handlers/doctor"),
   status: () => import("./commands/handlers/status"),
+  manifest: {
+    rebuild: () => import("./commands/handlers/manifest/rebuild"),
+  },
   init: () => import("./commands/handlers/init"),
   upgrade: () => import("./commands/handlers/upgrade"),
   uninstall: () => import("./commands/handlers/uninstall"),

@@ -53,7 +53,17 @@ export const Plugin = define({
             const matches = yield* scan(page.text, pattern, rejected).pipe(Effect.timeoutOption("2 seconds"))
             if (Option.isNone(matches)) return yield* Effect.logWarning("FarCyse flag scan timed out")
             if (matches.value.length === 0) return
-            yield* Effect.tryPromise(() => updateLedger(directory, global.data, matches.value.map((flag) => candidate(flag, page.source))))
+            yield* Effect.tryPromise(async () => {
+              const records = await updateLedger(
+                directory,
+                global.data,
+                matches.value.map((flag) => candidate(flag, page.source)),
+              )
+              if (records.some((row) => row.status === "accepted")) {
+                const { queueWriteupJobs } = await import("./farcyse-workflow.js")
+                await queueWriteupJobs(directory, records)
+              }
+            })
           }).pipe(Effect.catch(() => Effect.logWarning("FarCyse could not scan or save local flag candidates"))),
         ),
         Effect.forever,

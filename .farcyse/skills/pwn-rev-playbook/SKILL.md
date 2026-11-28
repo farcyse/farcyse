@@ -10,6 +10,14 @@ description: Inventarisasi mitigasi ELF dan petakan alur fungsi dari simbol, str
 3. Gunakan `strings -a -t x sample` untuk menemukan teks diagnostik dan `readelf -sW sample` untuk inventaris simbol. Impor stack-check merupakan petunjuk canary pada sebagian kode. Offset dari strings adalah offset file. Cocokkan offset ke section sebelum mencarinya dalam disassembly.
 4. Baca fungsi terkait di `objdump -d sample` atau ekspor decompiler. Mulai dari pemanggil fungsi pembaca input. Catat pemeriksaan panjang, cabang validasi, serta kondisi yang membawa alur ke pesan hasil. Pisahkan nama simbol asli dari nama yang diberikan analis.
 
+## Exit-Code-First Decoy Verification
+
+Saat memverifikasi kandidat flag/decoy, cek **exit code dulu** sebelum mempercayai stdout/stderr atau string "success". Jalankan biner/skrip, tangkap exit status, lalu baru inspeksi output. Exit code 0 bukan bukti flag benar, tetapi exit code non-zero atau crash adalah sinyal kuat decoy/jalur salah. Jangan tandai solved hanya karena output terlihat meyakinkan.
+
+## 0-Solve Budget Gate Before Full Inversion
+
+Sebelum full hash/SMT/constraint inversion yang mahal, tetapkan budget gate: jika belum ada solve parsial, primitive yang teridentifikasi jelas, atau kendala yang cukup sempit, jangan commit ke inversion penuh. Mulai dari observasi murah (I/O, format, konstanta, ukuran key/state, single-step trace). Lanjut ke inversion penuh hanya bila ada bukti bahwa ruang pencarian cukup kecil atau ada oracle yang memvalidasi hipotesis. Saat mendekati batas iterasi/biaya atau 0-solve berat, berhenti dan laporkan `STATUS / BUKTI / BLOCKER / NEXT` dengan estimasi biaya/risiko.
+
 Verifikasi biner asli dijalankan di WSL (`kali_tmux`) sebagai default, bukan di host, agar toolchain Linux tersedia.
 
 Jika `pwntools` atau `readelf` tidak ada di host, jangan menyuruh memasangnya; pakai fallback `objdump` + `struct`. Header ELF (kelas, endianness, arsitektur) bisa dibaca langsung dari 64 byte pertama:

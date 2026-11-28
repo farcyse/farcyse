@@ -1,0 +1,45 @@
+export type SetupForm = {
+  url: string
+  mode: "skip" | "extension" | "cdp"
+  token: string
+  cdp: string
+  flagFormat: string
+}
+
+export type DoctorSummary = {
+  label: string
+  status: "OK" | "WARN" | "FAIL"
+  detail: string
+}
+
+export type KickoffOptions = { localReadiness: boolean; publicRules: boolean }
+
+export const SetupDialogKey = Symbol("setup")
+
+export type SetupWizard = {
+  startupDirectory?: string
+  load: (directory: string) => Promise<{ exists: boolean; form: SetupForm; kickoff?: KickoffOptions }>
+  initialize: (directory: string) => Promise<void>
+  save: (directory: string, form: SetupForm) => Promise<void>
+  doctor: (directory: string) => Promise<DoctorSummary[]>
+  kickoff: (directory: string, options: KickoffOptions) => Promise<string>
+}
+
+export function setupStart(exists: boolean) {
+  return exists ? "config" : "init"
+}
+
+export type SetupStep = "init" | "config" | "doctor" | "report" | "kickoff" | "closed"
+
+const transitions = {
+  init: { next: "config", skip: "closed" },
+  config: { next: "doctor", skip: "doctor" },
+  doctor: { next: "report", skip: "kickoff" },
+  report: { next: "kickoff", skip: "closed" },
+  kickoff: { next: "closed", skip: "closed" },
+  closed: { next: "closed", skip: "closed" },
+} satisfies Record<SetupStep, { next: SetupStep; skip: SetupStep }>
+
+export function setupTransition(step: SetupStep, action: "next" | "skip"): SetupStep {
+  return transitions[step][action]
+}

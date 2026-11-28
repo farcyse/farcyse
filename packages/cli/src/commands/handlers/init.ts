@@ -8,9 +8,10 @@ import { projectTemplates } from "../../project-templates"
 import { Commands } from "../commands"
 import { Runtime } from "../../framework/runtime"
 
-export async function initialize(directory: string, force: boolean) {
-  const templates = projectTemplates()
+export async function initialize(directory: string, force: boolean, profile: "team" | "workspace" = "team") {
+  const templates = profile === "team" ? projectTemplates() : { "farcyse.json": "{}\n" }
   const directories = new Set([".farcyse", ".farcyse/inbox", ".farcyse/artifacts"])
+  if (profile === "workspace") directories.add("scripts")
   for (const file of Object.keys(templates)) {
     let parent = ""
     for (const segment of file.split("/").slice(0, -1)) {
