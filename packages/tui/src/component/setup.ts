@@ -1,8 +1,21 @@
+export type LightpandaRuntime = "wsl" | "docker" | "native"
+
+export type LightpandaDetection = {
+  installed: boolean
+  runtime?: LightpandaRuntime
+  command?: string[]
+  path?: string
+  wsl: boolean
+  docker: boolean
+  state: "already_installed" | "can_install_via_wsl" | "can_install_via_docker" | "needs_runtime_setup"
+}
+
 export type SetupForm = {
   url: string
   token: string
   flagFormat: string
   skill: string
+  lightpanda: "skip" | LightpandaRuntime
 }
 
 export type DoctorSummary = {
@@ -38,16 +51,21 @@ export type SetupWizard = {
   save: (directory: string, form: SetupForm) => Promise<void>
   doctor: (directory: string) => Promise<DoctorSummary[]>
   kickoff: (directory: string, options: KickoffOptions) => Promise<string>
+  lightpanda?: {
+    detect: () => Promise<LightpandaDetection>
+    install: (runtime: "wsl" | "docker" | "native") => Promise<{ runtime: LightpandaRuntime; command?: string[]; path?: string }>
+  }
 }
 
 export function setupStart(exists: boolean) {
   return exists ? "config" : "init"
 }
 
-export type SetupStep = "init" | "config" | "doctor" | "report" | "kickoff" | "closed"
+export type SetupStep = "init" | "lightpanda" | "config" | "doctor" | "report" | "kickoff" | "closed"
 
 const transitions = {
-  init: { next: "config", skip: "closed" },
+  init: { next: "lightpanda", skip: "closed" },
+  lightpanda: { next: "config", skip: "config" },
   config: { next: "doctor", skip: "doctor" },
   doctor: { next: "report", skip: "kickoff" },
   report: { next: "kickoff", skip: "closed" },
@@ -64,7 +82,8 @@ export function setupBack(
   start: ReturnType<typeof setupStart>,
   hasReport: boolean,
 ): SetupStep | undefined {
-  if (step === "config" && start === "init") return "init"
+  if (step === "lightpanda" && start === "init") return "init"
+  if (step === "config") return start === "init" ? "lightpanda" : undefined
   if (step === "doctor" || step === "report") return "config"
   if (step === "kickoff") return hasReport ? "report" : "doctor"
 }

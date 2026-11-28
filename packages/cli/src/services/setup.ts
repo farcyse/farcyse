@@ -6,8 +6,10 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser"
 import { Flock } from "@opencode/util/flock"
 import { isRecord } from "@opencode/util/record"
 import type { KickoffOptions, SetupForm } from "@opencode/tui"
+import { detectLightpanda, installLightpanda, lightpandaMcpServer } from "./lightpanda"
 
 const stagedServer = "playwright_setup"
+const lightpandaServer = "lightpanda"
 const tokenEnv = "PLAYWRIGHT_MCP_EXTENSION_TOKEN"
 
 class SetupError extends Error {
@@ -86,11 +88,13 @@ export async function loadSetup(directory: string) {
   const project = await readSetupProject(directory)
   const platform = isRecord(project.config.platform) ? project.config.platform : {}
   const [skill] = customSkills(project.config)
+  const server = lightpandaEntry(project.config)
   const form: SetupForm = {
     url: typeof platform.base_url === "string" ? platform.base_url : "",
     token: "",
     flagFormat: typeof project.config.flag_format === "string" ? project.config.flag_format : "",
     skill: typeof skill?.source === "string" ? skill.source : "",
+    lightpanda: lightpandaRuntime(server),
   }
   const saved: unknown = await Bun.file(path.join(directory, ".farcyse", "kickoff.json"))
     .json()
@@ -142,6 +146,9 @@ export async function saveSetup(directory: string, secrets: string, form: SetupF
       edit(["platform", "base_url"], url || undefined)
     }
     edit(["flag_format"], flagFormat || undefined)
+    const lightpanda = form.lightpanda === "skip" ? undefined : lightpandaMcpServer(form.lightpanda)
+    if (lightpanda) edit(["mcp", "servers", lightpandaServer], lightpanda)
+    if (!lightpanda && lightpandaEntry(config)) edit(["mcp", "servers", lightpandaServer], undefined)
 
     if (token) {
       const entries = playwrightEntries(config)
@@ -190,6 +197,7 @@ export async function saveKickoff(directory: string, options: KickoffOptions) {
   await mkdir(state, { recursive: true })
   await writeAtomic(path.join(state, "kickoff.json"), JSON.stringify(options, null, 2) + "\n")
   const skill = skillInstruction(config)
+  const lightpanda = !!lightpandaEntry(config)
   return [
     "Kickoff FarCyse",
     ...(options.localReadiness
@@ -200,16 +208,28 @@ export async function saveKickoff(directory: string, options: KickoffOptions) {
     ...(options.publicRules
       ? [
           typeof url === "string" && setupUrlValid(url)
-            ? `- Buka ${JSON.stringify(url)} lewat Playwright MCP, baca aturan dan format platform, lalu cek apakah kontes sudah live.`
-            : "- Tanyakan URL lomba atau halaman aturan resminya, buka lewat Playwright MCP, lalu baca aturan, format platform, dan status live.",
+            ? lightpanda
+              ? `- Jika portal ${JSON.stringify(url)} butuh login/captcha dan Playwright Extension tersedia, pakai Playwright sebentar untuk bootstrap sesi: ekstrak Cookies (termasuk HttpOnly) dan localStorage/sessionStorage, suntikkan ke sesi Lightpanda MCP, lalu detach dari Chrome. Setelah itu buka lomba lewat Lightpanda MCP, baca aturan dan format platform, lalu cek apakah kontes sudah live.`
+              : `- Buka ${JSON.stringify(url)} lewat Playwright MCP, baca aturan dan format platform, lalu cek apakah kontes sudah live.`
+            : lightpanda
+              ? "- Tanyakan URL lomba atau halaman aturan resminya. Jika butuh login/captcha dan Playwright Extension tersedia, bootstrap sesi lewat Playwright (Cookies termasuk HttpOnly + localStorage/sessionStorage), suntikkan ke Lightpanda MCP, lalu detach dari Chrome. Baca aturan, format platform, dan status live lewat Lightpanda MCP."
+              : "- Tanyakan URL lomba atau halaman aturan resminya, buka lewat Playwright MCP, lalu baca aturan, format platform, dan status live.",
         ]
       : []),
     ...(options.autoWatch
       ? [
-          "- Auto-Watch dua fase. Fase 1 sebelum live: pantau ringan halaman atau endpoint lomba tiap 30 detik sampai soal pertama terbuka. Fase 2 setelah live: perlambat interval ke tiap 3-5 menit, bandingkan daftar challenge dengan .farcyse/artifacts/sync-manifest.json, lalu jika ada soal atau gelombang baru otomatis jalankan /sync, unduh artefak baru, dan laporkan untuk triage.",
+          lightpanda
+            ? "- Auto-Watch dua fase via Lightpanda MCP. Fase 1 sebelum live: pantau ringan halaman atau endpoint lomba tiap 30 detik sampai soal pertama terbuka. Fase 2 setelah live / Wave Watch: perlambat interval ke tiap 3-5 menit, bandingkan daftar challenge dengan .farcyse/artifacts/sync-manifest.json, lalu jika ada soal atau gelombang baru otomatis jalankan /sync, unduh artefak baru, dan laporkan untuk triage. Jika setelah injeksi sesi Lightpanda terkena 403/Cloudflare Challenge, laporkan dan fallback otomatis ke Playwright MCP."
+            : "- Auto-Watch dua fase. Fase 1 sebelum live: pantau ringan halaman atau endpoint lomba tiap 30 detik sampai soal pertama terbuka. Fase 2 setelah live: perlambat interval ke tiap 3-5 menit, bandingkan daftar challenge dengan .farcyse/artifacts/sync-manifest.json, lalu jika ada soal atau gelombang baru otomatis jalankan /sync, unduh artefak baru, dan laporkan untuk triage.",
         ]
       : []),
-    ...(options.autoSync ? ["- Jalankan /sync begitu lomba live dan petakan soal quick-win untuk triage."] : []),
+    ...(options.autoSync
+      ? [
+          lightpanda
+            ? "- Jalankan /sync begitu lomba live, petakan soal quick-win untuk triage, dan gunakan Lightpanda MCP untuk Web Recon/eksplorasi soal Web; fallback ke Playwright MCP jika kena 403/Cloudflare Challenge."
+            : "- Jalankan /sync begitu lomba live dan petakan soal quick-win untuk triage.",
+        ]
+      : []),
     options.autoSubmit
       ? "- Sub-agent submitter boleh langsung mengirim flag yang sudah terverifikasi."
       : "- Jangan submit otomatis: minta konfirmasi saya sebelum mengirim flag.",
@@ -221,6 +241,23 @@ export async function saveKickoff(directory: string, options: KickoffOptions) {
 function customSkills(config: Record<string, unknown>) {
   return Array.isArray(config.custom_skills) ? config.custom_skills.filter(isRecord) : []
 }
+
+function lightpandaEntry(config: Record<string, unknown>) {
+  const mcp = isRecord(config.mcp) ? config.mcp : undefined
+  const servers = isRecord(mcp?.servers) ? mcp.servers : undefined
+  const server = servers?.[lightpandaServer]
+  return isRecord(server) && server.type === "local" ? server : undefined
+}
+
+function lightpandaRuntime(server: Record<string, unknown> | undefined): SetupForm["lightpanda"] {
+  if (!server) return "skip"
+  const command = strings(server.command)
+  if (command[0] === "docker") return "docker"
+  if (command[0] === "wsl.exe" || command[0] === "wsl") return "wsl"
+  return "native"
+}
+
+export { detectLightpanda, installLightpanda }
 
 function skillInstruction(config: Record<string, unknown>) {
   const [skill] = customSkills(config)

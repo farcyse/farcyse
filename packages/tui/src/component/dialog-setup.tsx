@@ -13,6 +13,7 @@ import {
   setupTransition,
   type DoctorSummary,
   type KickoffOptions,
+  type LightpandaDetection,
   type SetupForm,
   type SetupStep,
   type SetupWizard,
@@ -32,17 +33,19 @@ type Field = (typeof fields)[number]
 
 const titles = {
   load: "Setup FarCyse",
-  init: "1/4  Workspace",
-  config: "2/4  Lomba dan Playwright",
-  doctor: "3/4  Doctor",
-  report: "3/4  Hasil Doctor",
-  kickoff: "4/4  Mode Kickoff Agen",
+  init: "1/5  Workspace",
+  lightpanda: "2/5  Lightpanda MCP",
+  config: "3/5  Lomba dan Playwright",
+  doctor: "4/5  Doctor",
+  report: "4/5  Hasil Doctor",
+  kickoff: "5/5  Mode Kickoff Agen",
   closed: "",
 }
 
 const actions = {
   load: { confirm: "Coba lagi", skip: "Masuk Chat" },
   init: { confirm: "Inisialisasi", skip: "Masuk Chat" },
+  lightpanda: { confirm: "Lanjut", skip: "Lewati" },
   config: { confirm: "Simpan & Lanjut", skip: "Lewati" },
   doctor: { confirm: "Jalankan Doctor", skip: "Lewati" },
   report: { confirm: "Lanjut ke Kickoff", skip: "Masuk Chat" },
@@ -68,10 +71,13 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
     token: "",
     flagFormat: "",
     skill: "",
+    lightpanda: "skip",
   })
   const [kickoff, setKickoff] = createStore<KickoffOptions>({
     ...kickoffDefaults,
   })
+  const [lightpanda, setLightpanda] = createSignal<LightpandaDetection>()
+  const [lightpandaChoice, setLightpandaChoice] = createSignal(0)
   let closed = false
   const [tokenInput, setTokenInput] = createSignal<BoxRenderable>()
   const [tokenCursor, setTokenCursor] = createSignal(0)
@@ -103,6 +109,66 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       })
   }
 
+  function lightpandaOptions() {
+    const detected = lightpanda()
+    if (!detected) return []
+    if (detected.installed) return [{ key: "keep" as const, label: "Gunakan Lightpanda terdeteksi" }]
+    if (detected.wsl && detected.docker)
+      return [
+        { key: "wsl" as const, label: "Pasang via WSL (default)" },
+        { key: "docker" as const, label: "Pasang via Docker" },
+        { key: "skip" as const, label: "Lewati" },
+      ]
+    if (detected.wsl)
+      return [
+        { key: "wsl" as const, label: "Pasang via WSL" },
+        { key: "skip" as const, label: "Lewati" },
+      ]
+    if (detected.docker)
+      return [
+        { key: "docker" as const, label: "Pasang via Docker" },
+        { key: "skip" as const, label: "Lewati" },
+      ]
+    return [
+      { key: "wsl" as const, label: "Saya akan pakai WSL" },
+      { key: "docker" as const, label: "Saya akan pakai Docker" },
+      { key: "skip" as const, label: "Lewati" },
+    ]
+  }
+
+  function lightpandaStatus() {
+    const detected = lightpanda()
+    if (!detected) return "Mendeteksi Lightpanda…"
+    if (detected.installed)
+      return `Lightpanda terdeteksi (${detected.runtime}${detected.path ? ` · ${detected.path}` : ""}). MCP akan didaftarkan otomatis.`
+    if (detected.wsl || detected.docker)
+      return `Lightpanda belum terdeteksi. Runtime tersedia: ${[detected.wsl ? "WSL" : "", detected.docker ? "Docker" : ""].filter(Boolean).join(" dan ")}.`
+    return "Lightpanda belum terdeteksi dan WSL/Docker belum tersedia. Pilih runtime yang ingin disiapkan, atau lewati."
+  }
+
+  function applyLightpanda(result: LightpandaDetection) {
+    setLightpanda(result)
+    setLightpandaChoice(0)
+    setForm("lightpanda", result.installed ? (result.runtime ?? "skip") : "skip")
+  }
+
+  function detectLightpandaStep() {
+    const service = props.service.lightpanda
+    if (!service) {
+      setStep("config")
+      return
+    }
+    run(
+      "Mendeteksi Lightpanda…",
+      () => service.detect(),
+      (result) => {
+        applyLightpanda(result)
+        setStep("lightpanda")
+      },
+      "Deteksi Lightpanda gagal.",
+    )
+  }
+
   function load() {
     run(
       "Membaca workspace…",
@@ -113,6 +179,9 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
         setForm(result.form)
         setTokenCursor(result.form.token.length)
         if (result.kickoff) setKickoff(result.kickoff)
+        setLightpanda(undefined)
+        setLightpandaChoice(0)
+        if (first === "config") return detectLightpandaStep()
         setStep(first)
       },
       "Workspace tidak dapat dibaca.",
@@ -130,16 +199,43 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       case "load":
         return load()
       case "init":
-        if (initialized()) return advance("next")
+        if (initialized()) return detectLightpandaStep()
         return run(
           "Menginisialisasi workspace…",
           () => props.service.initialize(props.directory),
           () => {
             setInitialized(true)
-            advance("next")
+            detectLightpandaStep()
           },
           "Workspace gagal diinisialisasi.",
         )
+      case "lightpanda": {
+        const detected = lightpanda()
+        const options = lightpandaOptions()
+        const choice = options[lightpandaChoice()]?.key
+        if (!detected || !choice) return
+        if (detected.installed || choice === "skip") {
+          if (choice === "skip") setForm("lightpanda", "skip")
+          return advance("next")
+        }
+        if (detected.state === "needs_runtime_setup") {
+          setForm("lightpanda", "skip")
+          return advance("next")
+        }
+        if (choice !== "wsl" && choice !== "docker") return
+        const runtime = choice
+        const service = props.service.lightpanda
+        if (!service) return advance("next")
+        return run(
+          "Memasang Lightpanda…",
+          () => service.install(runtime),
+          (result) => {
+            setForm("lightpanda", result.runtime)
+            advance("next")
+          },
+          "Instalasi Lightpanda gagal.",
+        )
+      }
       case "config":
         return run(
           "Menyimpan konfigurasi…",
@@ -197,6 +293,11 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
 
   function move(delta: number) {
     if (step() === "kickoff") return setSelected((i) => (i + delta + kickoffOptions.length) % kickoffOptions.length)
+    if (step() === "lightpanda") {
+      const count = lightpandaOptions().length
+      if (count) setLightpandaChoice((i) => (i + delta + count) % count)
+      return
+    }
     if (step() !== "config") return
     setField(fields[(fields.indexOf(field()) + delta + fields.length) % fields.length])
   }
@@ -209,6 +310,7 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
   }
 
   const checklist = () => step() === "kickoff"
+  const lightpandaStep = () => step() === "lightpanda"
   const backAction = { title: "Kembali", key: "Ctrl+B", onTrigger: back }
   Keymap.createLayer(() => ({
     mode: "modal",
@@ -244,7 +346,7 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
           if (!busy()) dialog.clear()
         },
       },
-      ...(!busy() && (step() === "config" || checklist())
+      ...(!busy() && (step() === "config" || checklist() || lightpandaStep())
         ? [
             {
               bind: "down",
@@ -360,6 +462,37 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
                 : "Folder ini belum diinisialisasi untuk CTF. Siapkan workspace FarCyse sekarang?"}
             </text>
           </Match>
+          <Match when={lightpandaStep()}>
+            <box gap={1}>
+              <text fg={theme.text.base} wrapMode="word">
+                {lightpandaStatus()}
+              </text>
+              <Show when={lightpanda()?.state === "needs_runtime_setup"}>
+                <text fg={theme.text.muted} wrapMode="word">
+                  Jika memilih WSL: jalankan wsl --install, reboot jika diminta, lalu buka ulang setup. Jika memilih
+                  Docker: install Docker Desktop/Engine lalu pastikan docker info berhasil.
+                </text>
+              </Show>
+              <box>
+                <For each={lightpandaOptions()}>
+                  {(option, index) => (
+                    <text
+                      fg={fieldColor(index() === lightpandaChoice())}
+                      wrapMode="word"
+                      onMouseUp={() => {
+                        if (!busy()) setLightpandaChoice(index())
+                      }}
+                    >
+                      {marked(option.label, index() === lightpandaChoice())}
+                    </text>
+                  )}
+                </For>
+              </box>
+              <text fg={theme.text.muted} wrapMode="word">
+                Lightpanda MCP memakai LIGHTPANDA_DISABLE_TELEMETRY=true dan tools goto,tree,markdown,click,fill,evaluate.
+              </text>
+            </box>
+          </Match>
           <Match when={step() === "config"}>
             <box gap={1}>
               {fieldInput("url", "URL Web Lomba", "https://contoh.org/")}
@@ -456,6 +589,11 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
         <Show when={step() === "config" && !busy() && dimensions().height >= 23}>
           <text fg={theme.text.muted} wrapMode="word">
             Tab / ↑↓ untuk pindah. Semua field opsional.
+          </text>
+        </Show>
+        <Show when={lightpandaStep() && !busy()}>
+          <text fg={theme.text.muted} wrapMode="word">
+            Tab / ↑↓ untuk memilih. Enter untuk lanjut.
           </text>
         </Show>
       </box>

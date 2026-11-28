@@ -10,24 +10,27 @@ import {
 } from "../../../src/component/setup"
 import { createAppFixture } from "../../fixture/app"
 
-const defaults: SetupForm = { url: "", token: "", flagFormat: "", skill: "" }
+const defaults: SetupForm = { url: "", token: "", flagFormat: "", skill: "", lightpanda: "skip" }
 
 test("setup transitions cover normal flow and each Escape destination", () => {
   expect(setupStart(false)).toBe("init")
   expect(setupStart(true)).toBe("config")
-  expect(setupTransition("init", "next")).toBe("config")
+  expect(setupTransition("init", "next")).toBe("lightpanda")
+  expect(setupTransition("lightpanda", "next")).toBe("config")
   expect(setupTransition("config", "next")).toBe("doctor")
   expect(setupTransition("doctor", "next")).toBe("report")
   expect(setupTransition("report", "next")).toBe("kickoff")
   expect(setupTransition("kickoff", "next")).toBe("closed")
   expect(setupTransition("init", "skip")).toBe("closed")
+  expect(setupTransition("lightpanda", "skip")).toBe("config")
   expect(setupTransition("config", "skip")).toBe("doctor")
   expect(setupTransition("doctor", "skip")).toBe("kickoff")
   expect(setupTransition("report", "skip")).toBe("closed")
   expect(setupTransition("kickoff", "skip")).toBe("closed")
   expect(setupBack("init", "init", false)).toBeUndefined()
+  expect(setupBack("lightpanda", "init", false)).toBe("init")
   expect(setupBack("config", "config", false)).toBeUndefined()
-  expect(setupBack("config", "init", false)).toBe("init")
+  expect(setupBack("config", "init", false)).toBe("lightpanda")
   expect(setupBack("doctor", "init", false)).toBe("config")
   expect(setupBack("report", "init", true)).toBe("config")
   expect(setupBack("kickoff", "init", true)).toBe("report")
@@ -62,12 +65,28 @@ test("startup setup preserves the extension-only form, report, and checklist thr
         options = selection
         return draft
       },
+      lightpanda: {
+        detect: async () => {
+          calls.push("lightpanda.detect")
+          return {
+            installed: true,
+            runtime: "native",
+            path: "/usr/bin/lightpanda",
+            wsl: false,
+            docker: false,
+            state: "already_installed",
+          }
+        },
+        install: async (runtime) => ({ runtime, command: [runtime] }),
+      },
     },
   })
   await app.waitForFrame((frame) => frame.includes("Folder ini belum diinisialisasi"))
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("Menginisialisasi workspace"))
   init.resolve()
+  await app.waitForFrame((frame) => frame.includes("Lightpanda terdeteksi") && frame.includes("2/5  Lightpanda MCP"))
+  app.mockInput.pressEnter()
   const config = await app.waitForFrame((frame) => frame.includes("Kembali Ctrl+B") && frame.includes("Format Flag"))
   expect(config).not.toContain("CDP")
   expect(config).not.toContain("Mode Playwright MCP")
@@ -101,12 +120,13 @@ test("startup setup preserves the extension-only form, report, and checklist thr
     token: "xfixture-secret",
     flagFormat: "CTF{...}",
     skill: "fokus web",
+    lightpanda: "native",
   })
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("WARN") && frame.includes("2/3 lolos"))
-  expect(calls).toEqual(["init", "save", "doctor"])
+  expect(calls).toEqual(["init", "lightpanda.detect", "save", "doctor"])
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("[x] Web Recon"))
+  await app.waitForFrame((frame) => frame.includes("5/5  Mode Kickoff Agen") && frame.includes("[x] Web Recon"))
   app.mockInput.pressArrow("down")
   app.mockInput.pressKey(" ")
   const kickoff = await app.waitForFrame((frame) => frame.includes("[ ] Web Recon"))
@@ -126,24 +146,29 @@ test("startup setup preserves the extension-only form, report, and checklist thr
   expect(previous).not.toContain("fixture-secre")
   await app.waitFor(() => app.renderer.currentFocusedEditor instanceof InputRenderable)
   app.mockInput.pressKey("b", { ctrl: true })
-  await app.waitForFrame((frame) => frame.includes("1/4  Workspace") && frame.includes("Workspace FarCyse sudah siap"))
+  await app.waitForFrame((frame) => frame.includes("2/5  Lightpanda MCP") && frame.includes("Lightpanda terdeteksi"))
+  app.mockInput.pressKey("b", { ctrl: true })
+  await app.waitForFrame((frame) => frame.includes("1/5  Workspace") && frame.includes("Workspace FarCyse sudah siap"))
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes("2/4") && frame.includes("••••"))
+  await app.waitForFrame((frame) => frame.includes("2/5  Lightpanda MCP"))
+  app.mockInput.pressEnter()
+  await app.waitForFrame((frame) => frame.includes("3/5") && frame.includes("••••"))
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
-  expect(calls).toEqual(["init", "save", "doctor", "save"])
+  expect(calls).toEqual(["init", "lightpanda.detect", "save", "doctor", "lightpanda.detect", "save"])
   expect(saved).toEqual({
     url: "https://contest.example/",
     token: "xfixture-secret",
     flagFormat: "CTF{...}",
     skill: "fokus web",
+    lightpanda: "native",
   })
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("[ ] Web Recon"))
+  await app.waitForFrame((frame) => frame.includes("5/5  Mode Kickoff Agen") && frame.includes("[ ] Web Recon"))
   app.mockInput.pressKey("b", { ctrl: true })
   await app.waitForFrame((frame) => frame.includes("Hasil Doctor") && frame.includes("2/3 lolos"))
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen"))
+  await app.waitForFrame((frame) => frame.includes("5/5  Mode Kickoff Agen"))
   app.mockInput.pressEnter()
   await app.waitFor(() => app.renderer.currentFocusedEditor?.plainText === draft)
   expect(options).toEqual({ ...kickoffDefaults, publicRules: false })
@@ -164,9 +189,22 @@ test("the kickoff checklist exposes six options and stores the toggled wave watc
         options = selection
         return "Kickoff FarCyse"
       },
+      lightpanda: {
+        detect: async () => ({
+          installed: true,
+          runtime: "native",
+          path: "/usr/bin/lightpanda",
+          wsl: false,
+          docker: false,
+          state: "already_installed",
+        }),
+        install: async (runtime) => ({ runtime, command: [runtime] }),
+      },
     },
   })
-  const config = await app.waitForFrame((frame) => frame.includes("2/4") && frame.includes("Skill Pribadi"))
+  await app.waitForFrame((frame) => frame.includes("2/5  Lightpanda MCP"))
+  app.mockInput.pressEnter()
+  const config = await app.waitForFrame((frame) => frame.includes("3/5") && frame.includes("Skill Pribadi"))
   expect(config.indexOf("Format Flag")).toBeLessThan(config.indexOf("Skill Pribadi"))
   expect(config).toContain("SKILL.md")
   expect(config).toContain("catatan singkat")
@@ -176,7 +214,7 @@ test("the kickoff checklist exposes six options and stores the toggled wave watc
   await app.waitForFrame((frame) => frame.includes("Hasil Doctor"))
   app.mockInput.pressEnter()
   const kickoff = await app.waitForFrame(
-    (frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("Auto-Watch"),
+    (frame) => frame.includes("5/5  Mode Kickoff Agen") && frame.includes("Auto-Watch"),
   )
   for (const label of [
     "Prep Internal",
@@ -216,9 +254,20 @@ test("Escape leaves a fresh folder untouched and /setup starts at config for an 
       },
       doctor: async () => [],
       kickoff: async () => "",
+      lightpanda: {
+        detect: async () => ({
+          installed: true,
+          runtime: "native",
+          path: "/usr/bin/lightpanda",
+          wsl: false,
+          docker: false,
+          state: "already_installed",
+        }),
+        install: async (runtime) => ({ runtime, command: [runtime] }),
+      },
     },
   })
-  await app.waitForFrame((frame) => frame.includes("1/4  Workspace"))
+  await app.waitForFrame((frame) => frame.includes("1/5  Workspace"))
   app.mockInput.pressEscape()
   await app.waitFor(() => app.renderer.currentFocusedEditor instanceof TextareaRenderable)
   expect(initialized).toBe(false)
@@ -229,21 +278,23 @@ test("Escape leaves a fresh folder untouched and /setup starts at config for an 
   editor.setText("")
   await app.mockInput.typeText("/setup")
   app.mockInput.pressEnter()
-  const config = await app.waitForFrame((frame) => frame.includes("2/4") && frame.includes("https://saved.example/"))
+  await app.waitForFrame((frame) => frame.includes("2/5  Lightpanda MCP"))
+  app.mockInput.pressEnter()
+  const config = await app.waitForFrame((frame) => frame.includes("3/5") && frame.includes("https://saved.example/"))
   expect(config).not.toContain("Kembali")
   app.mockInput.pressEscape()
   await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
   expect(saved).toBe(false)
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen"))
+  await app.waitForFrame((frame) => frame.includes("5/5  Mode Kickoff Agen"))
   app.mockInput.pressKey("b", { ctrl: true })
   await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
   app.mockInput.pressKey("b", { ctrl: true })
-  await app.waitForFrame((frame) => frame.includes("2/4") && frame.includes("https://saved.example/"))
+  await app.waitForFrame((frame) => frame.includes("3/5") && frame.includes("https://saved.example/"))
   app.mockInput.pressEscape()
   await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
   app.mockInput.pressEscape()
-  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen"))
+  await app.waitForFrame((frame) => frame.includes("5/5  Mode Kickoff Agen"))
   app.mockInput.pressEscape()
   await app.waitForFrame((frame) => !frame.includes("Mode Kickoff Agen"))
 })

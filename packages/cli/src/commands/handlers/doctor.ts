@@ -5,6 +5,7 @@ import { isRecord } from "@opencode/util/record"
 import type { DoctorSummary } from "@opencode/tui"
 import { Commands } from "../commands"
 import { Runtime } from "../../framework/runtime"
+import { detectLightpanda } from "../../services/lightpanda"
 import { readSetupProject, setupPlaywright, setupUrlValid } from "../../services/setup"
 
 const tools = [
@@ -129,6 +130,17 @@ export async function runDoctor(directory: string, write: (text: string) => void
   write("\nWindows OCR:\n")
   const ocr = await windowsOcrAvailable()
   append({ name: "windows-ocr", ...ocr, category: "ocr" })
+
+  write("\nLightpanda:\n")
+  const lightpanda = await detectLightpanda()
+  append({
+    name: "lightpanda",
+    ok: lightpanda.installed,
+    detail: lightpanda.installed
+      ? `${lightpanda.runtime}${lightpanda.path ? ` · ${lightpanda.path}` : ""}`
+      : lightpanda.state,
+    category: "lightpanda",
+  })
 
   write("\nWorkspace configuration:\n")
   for (const check of await doctorConfigChecks(directory)) append(check)
@@ -309,10 +321,18 @@ export function summarizeDoctor(checks: readonly Check[]): DoctorSummary[] {
       }
     }),
     ...checks
-      .filter((check) => check.category === "playwright" || check.category === "platform")
+      .filter(
+        (check) =>
+          check.category === "playwright" || check.category === "platform" || check.category === "lightpanda",
+      )
       .map(
         (check): DoctorSummary => ({
-          label: check.category === "playwright" ? "Playwright MCP" : "URL lomba",
+          label:
+            check.category === "playwright"
+              ? "Playwright MCP"
+              : check.category === "platform"
+                ? "URL lomba"
+                : "Lightpanda",
           status: check.ok ? "OK" : "WARN",
           detail: check.detail ?? "",
         }),

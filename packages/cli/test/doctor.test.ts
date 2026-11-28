@@ -84,3 +84,13 @@ test("stops probing when Ubuntu is absent", async () => {
   expect(result.tools).toEqual([{ name: "wsl-distro:Ubuntu", category: "wsl", ok: false, detail: "Debian" }])
   expect(result.python).toBeUndefined()
 })
+
+test("summarizeDoctor includes Lightpanda status", () => {
+  expect(
+    summarizeDoctor([
+      { name: "lightpanda", ok: true, detail: "native · /usr/bin/lightpanda", category: "lightpanda" },
+      { name: "playwright-mcp-mode", ok: true, detail: "extension", category: "playwright" },
+      { name: "platform-url", ok: false, detail: "URL belum diisi", category: "platform" },
+    ]),
+  ).toContainEqual({ label: "Lightpanda", status: "OK", detail: "native · /usr/bin/lightpanda" })
+})

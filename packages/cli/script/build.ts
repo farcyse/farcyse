@@ -134,6 +134,23 @@ const wsReexportPlugin: BunPlugin = {
   },
 }
 
+// @effect/platform-node's internal/http.js uses createRequire(__filename || import.meta.url).
+// When cross-compiling from Windows, Bun can bake the Windows source path into the Linux binary,
+// causing createRequire to receive an invalid Windows absolute path at runtime on Linux.
+const platformNodeHttpPlugin: BunPlugin = {
+  name: "platform-node-http-create-require",
+  setup(build) {
+    build.onLoad({ filter: /@effect[\\/+]platform-node[\\/].*[\\/]internal[\\/]http\.js$/ }, () => ({
+      contents: `import { createRequire } from "node:module";
+const require = /* @__PURE__ */ createRequire(import.meta.url);
+export const http = /* @__PURE__ */ require("node:http");
+export const https = /* @__PURE__ */ require("node:https");
+`,
+      loader: "js",
+    }))
+  },
+}
+
 for (const item of targets) {
   const opencodePty = await resolveOpencodePty({
     platform: item.os,
@@ -201,6 +218,7 @@ export default { path: file, version: ${JSON.stringify(opencodePty.version)}, sh
       irohBindingPlugin,
       opencodePtyPlugin,
       pluginRuntimePlugin,
+      platformNodeHttpPlugin,
       wsReexportPlugin,
       simulationGraphPlugin,
       modelsSnapshot,

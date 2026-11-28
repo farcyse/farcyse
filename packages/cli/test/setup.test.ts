@@ -65,6 +65,7 @@ test("extension-only form saves the token in an existing entry and preserves oth
     token: "",
     flagFormat: "",
     skill: "",
+    lightpanda: "skip",
   })
 
   await saveSetup(tmp.path, secrets.path, {
@@ -107,6 +108,7 @@ test("extension-only form saves the token in an existing entry and preserves oth
     status: "OK",
     detail: "Format URL valid",
   })
+
 })
 
 test("a blank token preserves CDP and the Doctor still checks the original entry", async () => {
@@ -311,6 +313,33 @@ test("a public rules draft can use the saved event URL", async () => {
   })
   expect(draft).toContain('Buka "https://contest.example/" lewat Playwright MCP')
   expect(draft).not.toContain("Tanyakan URL")
+})
+
+test("lightpanda config is saved, loaded, and reflected in kickoff draft", async () => {
+  await using tmp = await tmpdir()
+  await using secrets = await tmpdir()
+  const file = path.join(tmp.path, "farcyse.json")
+  await Bun.write(file, JSON.stringify({ platform: { base_url: "https://contest.example/" } }))
+  const { form } = await loadSetup(tmp.path)
+  await saveSetup(tmp.path, secrets.path, { ...form, lightpanda: "docker" })
+  expect(await Bun.file(file).json()).toMatchObject({
+    mcp: {
+      servers: {
+        lightpanda: {
+          type: "local",
+          disabled: false,
+          protocol: "legacy",
+          environment: { LIGHTPANDA_DISABLE_TELEMETRY: "true" },
+        },
+      },
+    },
+  })
+  const loaded = await loadSetup(tmp.path)
+  expect(loaded.form.lightpanda).toBe("docker")
+  const draft = await saveKickoff(tmp.path, kickoffAll)
+  expect(draft).toContain("Lightpanda MCP")
+  expect(draft).toContain("Cookies (termasuk HttpOnly) dan localStorage/sessionStorage")
+  expect(draft).toContain("403/Cloudflare Challenge")
 })
 
 test("a blank personal skill keeps the saved custom skills", async () => {

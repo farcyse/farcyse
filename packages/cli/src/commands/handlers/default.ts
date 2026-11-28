@@ -38,9 +38,8 @@ export default Runtime.handler(Commands, (input) =>
     }
     let setup: SetupWizard | undefined
     if (requestedServer === undefined && process.stdin.isTTY && process.stdout.isTTY && !process.env.CI) {
-      const { loadSetup, saveSetup, saveKickoff, shouldStartSetup } = yield* Effect.promise(
-        () => import("../../services/setup"),
-      )
+      const { detectLightpanda, installLightpanda, loadSetup, saveSetup, saveKickoff, shouldStartSetup } =
+        yield* Effect.promise(() => import("../../services/setup"))
       const global = yield* Global.Service
       const directory = process.cwd()
       const auto = shouldStartSetup(directory, {
@@ -61,6 +60,7 @@ export default Runtime.handler(Commands, (input) =>
           return summarizeDoctor(await runDoctor(directory))
         },
         kickoff: saveKickoff,
+        lightpanda: { detect: detectLightpanda, install: installLightpanda },
       }
     }
     const preflight = UpdatePreflight.make()
