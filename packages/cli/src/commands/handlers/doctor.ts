@@ -29,7 +29,15 @@ const tools = [
   "sleuthkit",
   "docker",
 ] as const
-const libraries = ["pwntools", "capstone", "pyelftools", "unicorn", "Crypto", "z3"] as const
+const libraries = {
+  pwntools: "pwnlib",
+  capstone: "capstone",
+  pyelftools: "elftools",
+  unicorn: "unicorn",
+  Crypto: "Crypto",
+  z3: "z3",
+  pyewf: "pyewf",
+}
 const wslPackages = [
   "file",
   "strings",
@@ -53,6 +61,8 @@ const wslPackages = [
 const distro = "Ubuntu"
 
 type Check = { name: string; ok: boolean; detail?: string; category: string }
+type CommandResult = { code: number; stdout: string; stderr: string }
+type RunCommand = (args: readonly string[]) => Promise<CommandResult>
 
 export default Runtime.handler(
   Commands.commands.doctor,
@@ -66,119 +76,142 @@ const paint = (code: number, text: string) =>
 
 const mark = (ok: boolean) => (ok ? paint(32, "✓") : paint(31, "✗"))
 
-const exitCode = async (command: string, args: readonly string[]) => {
-  try {
-    return await Bun.spawn([command, ...args], { stdout: "ignore", stderr: "ignore", stdin: "ignore" }).exitCode
-  } catch {
-    return 1
-  }
+function decodeOutput(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer)
+  // wsl.exe lists distro names in UTF-16LE even when the child commands emit UTF-8.
+  return new TextDecoder(bytes.includes(0) ? "utf-16le" : "utf-8").decode(bytes).trim()
 }
 
-const capture = async (command: string, args: readonly string[]) => {
+async function capture(command: string, args: readonly string[]): Promise<CommandResult> {
   let proc
   try {
     proc = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore" })
   } catch {
-    return { code: 1, out: "could not start process" }
+    return { code: 1, stdout: "", stderr: "could not start process" }
   }
   const [code, out, err] = await Promise.all([
-    proc.exitCode,
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    proc.exited,
+    new Response(proc.stdout).arrayBuffer(),
+    new Response(proc.stderr).arrayBuffer(),
   ])
-  return { code, out: (out + err).trim() }
+  return { code, stdout: decodeOutput(out), stderr: decodeOutput(err) }
 }
 
 export async function runDoctor(directory: string, write: (text: string) => void = () => {}) {
   const checks: Check[] = []
-  const binary = async (name: string, category = "tools") => {
-    const found = Bun.which(name)
-    checks.push({ name, ok: found !== null, detail: found ?? undefined, category })
-    write(`  ${mark(found !== null)} ${name}${found ? `  ${found}` : ""}\n`)
-    return found !== null
+  const append = (check: Check) => {
+    checks.push(check)
+    write(`  ${mark(check.ok)} ${check.name}${check.detail ? `  ${check.detail}` : ""}\n`)
+  }
+  const binary = (name: string, category = "tools", executable = name) => {
+    const found = Bun.which(executable)
+    append({ name, ok: found !== null, detail: found ?? undefined, category })
+    return found
   }
 
   write("FarCyse doctor\n\nTools:\n")
-  for (const tool of tools) await binary(tool)
-  const wsl = await binary("wsl", "wsl")
-  const kaliTmux = await binary("kali_tmux", "tools")
+  for (const tool of tools) binary(tool)
+  const wsl = binary("wsl", "wsl", process.platform === "win32" ? "wsl.exe" : "wsl")
+  const kaliTmux = Boolean(binary("kali_tmux"))
+  const wslResult = wsl ? await doctorWslChecks((args) => capture(wsl, args)) : undefined
+  const python = Bun.which("python3") ?? Bun.which("python")
+  const pythonChecks =
+    wslResult?.python ??
+    (await doctorPythonChecks((args) => capture(args[0], args.slice(1)), python, process.env.VIRTUAL_ENV))
+  write(wslResult?.python ? `\nPython libraries (WSL ${distro}):\n` : "\nPython libraries:\n")
+  pythonChecks.forEach(append)
 
-  const python3 = Bun.which("python3")
-  const python = python3 ?? Bun.which("python")
-  write("\nPython libraries:\n")
-  if (python) {
-    const version = await capture(python, ["--version"])
-    const venv = process.env.VIRTUAL_ENV ?? ""
-    checks.push({ name: "python-venv", ok: Boolean(venv), detail: venv || "VIRTUAL_ENV not set", category: "python" })
-    write(`  ${mark(Boolean(venv))} python-venv${venv ? `  ${venv}` : "  VIRTUAL_ENV not set"}\n`)
-    checks.push({ name: "python", ok: version.code === 0, detail: version.out || python, category: "python" })
-  } else {
-    checks.push({ name: "python-venv", ok: false, detail: "python not found", category: "python" })
-    checks.push({ name: "python", ok: false, detail: "python3/python not found", category: "python" })
-    write(`  ${mark(false)} python-venv  python not found\n`)
+  if (wslResult) {
+    write(`\nWSL (${distro}):\n`)
+    wslResult.tools.forEach(append)
   }
-  for (const name of libraries) {
-    const module = name === "Crypto" ? "Crypto" : name
-    const ok = python ? (await exitCode(python, ["-c", `import ${module}`])) === 0 : false
-    const detail = python ? (python3 ? "python3" : "python") : "python3 not found"
-    checks.push({ name, ok, detail, category: "python" })
-    write(`  ${mark(ok)} ${name}  (${detail})\n`)
-  }
-  const pyewf = python ? (await exitCode(python, ["-c", "import pyewf"])) === 0 : false
-  checks.push({ name: "pyewf", ok: pyewf, detail: python ? "python" : "python3 not found", category: "python" })
-  write(`  ${mark(pyewf)} pyewf  (${python ? "python" : "python3 not found"})\n`)
 
   write("\nWindows OCR:\n")
   const ocr = await windowsOcrAvailable()
-  checks.push({ name: "windows-ocr", ok: ocr.ok, detail: ocr.detail, category: "ocr" })
-  write(`  ${mark(ocr.ok)} windows-ocr${ocr.detail ? `  ${ocr.detail}` : ""}\n`)
+  append({ name: "windows-ocr", ...ocr, category: "ocr" })
 
   write("\nWorkspace configuration:\n")
-  for (const check of await doctorConfigChecks(directory)) {
-    checks.push(check)
-    write(`  ${mark(check.ok)} ${check.name}  ${check.detail}\n`)
-  }
-
-  if (wsl) {
-    write(`\nWSL (${distro}):\n`)
-    const wslPath = Bun.which("wsl")!
-    const distros = await capture(wslPath, ["-l", "-q"])
-    const distroList = distros.out
-      .split(/\r?\n/)
-      .map((line) => line.replace(/\0/g, "").trim())
-      .filter(Boolean)
-    const hasDistro = distros.code === 0 && distroList.some((item) => item.toLowerCase() === distro.toLowerCase())
-    checks.push({
-      name: `wsl-distro:${distro}`,
-      ok: hasDistro,
-      detail: distroList.join(", ") || distros.out || "unavailable",
-      category: "wsl",
-    })
-    write(`  ${mark(hasDistro)} distro ${distro}${distroList.length ? `  (${distroList.join(", ")})` : ""}\n`)
-    const wslTools = [...new Set([...tools.filter((t) => t !== "docker"), ...wslPackages])]
-    for (const tool of wslTools) {
-      const ok =
-        (await exitCode(wslPath, [
-          "-d",
-          distro,
-          "--",
-          "sh",
-          "-lc",
-          `command -v ${tool} >/dev/null 2>&1 || dpkg -s ${tool} >/dev/null 2>&1`,
-        ])) === 0
-      checks.push({ name: `wsl:${tool}`, ok, category: "wsl" })
-      write(`  ${mark(ok)} ${tool}  (wsl)\n`)
-    }
-    const wslPyewf =
-      (await exitCode(wslPath, ["-d", distro, "--", "sh", "-lc", "python3 -c 'import pyewf' >/dev/null 2>&1"])) === 0
-    checks.push({ name: "wsl:pyewf", ok: wslPyewf, category: "wsl" })
-    write(`  ${mark(wslPyewf)} pyewf  (wsl)\n`)
-  }
-
-  write(`\nSummary:\n  ${mark(kaliTmux)} kali_tmux${kaliTmux ? "" : "  (not found)"}\n  ${mark(Boolean(Bun.which("docker")))} docker${Bun.which("docker") ? "" : "  (not found)"}\n`)
+  for (const check of await doctorConfigChecks(directory)) append(check)
+  const docker = Bun.which("docker")
+  write(
+    `\nSummary:\n  ${mark(kaliTmux)} kali_tmux${kaliTmux ? "" : "  (not found)"}\n  ${mark(Boolean(docker))} docker${docker ? "" : "  (not found)"}\n`,
+  )
   await writeReport(directory, checks)
   write("\nReport: .farcyse/doctor-report.json\n")
   return checks
+}
+
+export async function doctorWslChecks(run: RunCommand): Promise<{ tools: Check[]; python?: Check[] }> {
+  const distros = await run(["--list", "--quiet"])
+  const distroList = distros.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const hasDistro = distros.code === 0 && distroList.some((name) => name.toLowerCase() === distro.toLowerCase())
+  const check = {
+    name: `wsl-distro:${distro}`,
+    ok: hasDistro,
+    detail: distroList.join(", ") || distros.stderr || "unavailable",
+    category: "wsl",
+  }
+  if (!hasDistro) return { tools: [check] }
+
+  const linux = (args: readonly string[]) => run(["-d", distro, "--", ...args])
+  const names = [...new Set([...tools.filter((tool) => tool !== "docker"), ...wslPackages])]
+  const [executables, home] = await Promise.all([linux(["which", ...names]), linux(["printenv", "HOME"])])
+  const available = new Set(
+    executables.stdout
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("/"))
+      .map((line) => path.posix.basename(line)),
+  )
+  const missing = names.filter((name) => !available.has(name))
+  if (missing.length) {
+    // dpkg can exit nonzero for the missing packages while still reporting installed packages on stdout.
+    const packages = await linux(["dpkg", "--status", ...missing])
+    for (const stanza of packages.stdout.split(/\r?\n\r?\n/)) {
+      const name = /^Package: (\S+)$/m.exec(stanza)?.[1]
+      if (name && /^Status: install ok installed$/m.test(stanza)) available.add(name)
+    }
+  }
+  const venv =
+    home.code === 0 && path.posix.isAbsolute(home.stdout) ? path.posix.join(home.stdout, "ctf-venv") : undefined
+  const python = await doctorPythonChecks(linux, venv ? path.posix.join(venv, "bin", "python") : null, venv)
+  return {
+    tools: [check, ...names.map((name) => ({ name: `wsl:${name}`, ok: available.has(name), category: "wsl" }))],
+    python,
+  }
+}
+
+async function doctorPythonChecks(run: RunCommand, python: string | null, venv?: string): Promise<Check[]> {
+  const version = python ? await run([python, "--version"]) : undefined
+  const usable = version?.code === 0
+  const discovered =
+    usable && python
+      ? await run([
+          python,
+          "-I",
+          "-c",
+          "from importlib.util import find_spec; import sys; print(*[name for name in sys.argv[1:] if find_spec(name)])",
+          ...Object.values(libraries),
+        ])
+      : undefined
+  const modules = new Set(discovered?.code === 0 ? discovered.stdout.split(/\s+/) : [])
+  return [
+    { name: "python-venv", ok: usable && !!venv, detail: venv || "VIRTUAL_ENV not set", category: "python" },
+    {
+      name: "python",
+      ok: usable,
+      detail: usable ? ((version.stdout || version.stderr || python) ?? undefined) : (python ?? "Python not found"),
+      category: "python",
+    },
+    ...Object.entries(libraries).map(([name, module]) => ({
+      name,
+      ok: modules.has(module),
+      detail: python ?? "Python not found",
+      category: "python",
+    })),
+  ]
 }
 
 async function windowsOcrAvailable() {
@@ -192,7 +225,7 @@ async function windowsOcrAvailable() {
     "} catch { $_.Exception.Message }",
   ].join("; ")
   const result = await capture("powershell.exe", ["-NoProfile", "-Command", script])
-  return { ok: result.code === 0 && result.out.includes("ok"), detail: result.out || "unavailable" }
+  return { ok: result.code === 0 && result.stdout === "ok", detail: result.stdout || result.stderr || "unavailable" }
 }
 
 export function detectPlaywrightMcpMode(args: readonly string[]) {
@@ -222,24 +255,23 @@ export async function doctorConfigChecks(directory: string): Promise<Check[]> {
   const project = await readSetupProject(directory).catch(() => undefined)
   const config = project?.config ?? {}
   const browser = setupPlaywright(config)
-  const args = Array.isArray(browser?.command)
-    ? browser.command.filter((arg): arg is string => typeof arg === "string")
-    : []
-  const mode = detectPlaywrightMcpMode(args)
+  const mode = detectPlaywrightMcpMode(browser?.command ?? [])
   const platform = isRecord(config.platform) ? config.platform : undefined
   const url = platform?.base_url
   const urlValid = typeof url === "string" && setupUrlValid(url)
   return [
     {
       name: "playwright-mcp-mode",
-      ok: mode.ok,
+      ok: mode.ok && !browser?.disabled,
       detail: !project
         ? "farcyse.json tidak dapat dibaca"
         : !browser
           ? "Belum dikonfigurasi"
-          : browser.disabled === true
-            ? `${mode.mode} · belum diaktifkan`
-            : mode.detail,
+          : browser.type === "remote"
+            ? "Server jarak jauh"
+            : browser.disabled && mode.ok
+              ? `${mode.mode} · nonaktif`
+              : mode.detail,
       category: "playwright",
     },
     {
@@ -278,11 +310,13 @@ export function summarizeDoctor(checks: readonly Check[]): DoctorSummary[] {
     }),
     ...checks
       .filter((check) => check.category === "playwright" || check.category === "platform")
-      .map((check): DoctorSummary => ({
-        label: check.category === "playwright" ? "Playwright MCP" : "URL lomba",
-        status: check.ok ? "OK" : "WARN",
-        detail: check.detail ?? "",
-      })),
+      .map(
+        (check): DoctorSummary => ({
+          label: check.category === "playwright" ? "Playwright MCP" : "URL lomba",
+          status: check.ok ? "OK" : "WARN",
+          detail: check.detail ?? "",
+        }),
+      ),
   ]
 }
 

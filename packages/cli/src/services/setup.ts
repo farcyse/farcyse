@@ -9,7 +9,6 @@ import type { KickoffOptions, SetupForm } from "@opencode/tui"
 
 const stagedServer = "playwright_setup"
 const tokenEnv = "PLAYWRIGHT_MCP_EXTENSION_TOKEN"
-const cdpDefault = "http://127.0.0.1:9222"
 
 class SetupError extends Error {
   override name = "SetupError"
@@ -43,10 +42,40 @@ export async function readSetupProject(directory: string) {
 }
 
 export function setupPlaywright(config: Record<string, unknown>) {
-  if (!isRecord(config.mcp)) return undefined
-  const servers = isRecord(config.mcp.servers) ? config.mcp.servers : {}
-  const server = servers[stagedServer] ?? servers.playwright_fixture ?? config.mcp.playwright_fixture
-  return isRecord(server) ? server : undefined
+  return playwrightEntries(config)[0]
+}
+
+function playwrightEntries(config: Record<string, unknown>) {
+  if (!isRecord(config.mcp)) return []
+  const native = isRecord(config.mcp.servers) ? Object.entries(config.mcp.servers) : []
+  const entries = [
+    ...native.map(([name, server]) => ({ name, server, legacy: false })),
+    ...Object.entries(config.mcp)
+      .filter(([name]) => !native.some(([key]) => key === name))
+      .map(([name, server]) => ({ name, server, legacy: true })),
+  ].flatMap(({ name, server, legacy }) => {
+    if (!isRecord(server) || (server.type !== "local" && server.type !== "remote")) return []
+    const command = strings(server.command)
+    if (
+      name !== "playwright" &&
+      !name.startsWith("playwright_") &&
+      !command.some((arg) => arg === "@playwright/mcp" || arg.startsWith("@playwright/mcp@"))
+    )
+      return []
+    return [
+      {
+        name,
+        type: server.type,
+        command,
+        keys: legacy ? ["mcp", name] : ["mcp", "servers", name],
+        disabled: legacy ? server.enabled === false : server.disabled === true,
+      },
+    ]
+  })
+  return [
+    ...entries.filter((entry) => entry.name !== stagedServer),
+    ...entries.filter((entry) => entry.name === stagedServer),
+  ]
 }
 
 function strings(value: unknown): string[] {
@@ -56,14 +85,9 @@ function strings(value: unknown): string[] {
 export async function loadSetup(directory: string) {
   const project = await readSetupProject(directory)
   const platform = isRecord(project.config.platform) ? project.config.platform : {}
-  const command = strings(setupPlaywright(project.config)?.command)
-  const cdp = command.indexOf("--cdp-endpoint")
-  const inlineCdp = command.find((arg) => arg.startsWith("--cdp-endpoint="))
   const form: SetupForm = {
     url: typeof platform.base_url === "string" ? platform.base_url : "",
-    mode: command.includes("--extension") ? "extension" : cdp >= 0 || inlineCdp ? "cdp" : "skip",
     token: "",
-    cdp: (cdp >= 0 ? command[cdp + 1] : inlineCdp?.slice("--cdp-endpoint=".length)) || cdpDefault,
     flagFormat: typeof project.config.flag_format === "string" ? project.config.flag_format : "",
   }
   const saved: unknown = await Bun.file(path.join(directory, ".farcyse", "kickoff.json"))
@@ -76,19 +100,18 @@ export async function loadSetup(directory: string) {
   return { exists: project.exists, form, kickoff }
 }
 
-export function setupUrlValid(value: string, protocols = ["http:", "https:"]) {
+export function setupUrlValid(value: string) {
   const url = URL.parse(value)
-  return !!url && protocols.includes(url.protocol) && !!url.hostname && !url.username && !url.password
+  return (
+    !!url && (url.protocol === "http:" || url.protocol === "https:") && !!url.hostname && !url.username && !url.password
+  )
 }
 
 export async function saveSetup(directory: string, secrets: string, form: SetupForm) {
   const url = form.url.trim()
-  const cdp = form.cdp.trim() || cdpDefault
   const flagFormat = form.flagFormat.trim()
-  const token = form.mode === "extension" ? form.token.trim() : ""
+  const token = form.token.trim()
   if (url && !setupUrlValid(url)) throw new SetupError("Masukkan URL lomba HTTP atau HTTPS tanpa kredensial.")
-  if (form.mode === "cdp" && !setupUrlValid(cdp, ["http:", "https:", "ws:", "wss:"]))
-    throw new SetupError("Masukkan CDP URL HTTP(S) atau WS(S) tanpa kredensial.")
 
   await Flock.withLock(path.join(directory, "farcyse.json"), async () => {
     const project = await readSetupProject(directory)
@@ -106,39 +129,39 @@ export async function saveSetup(directory: string, secrets: string, form: SetupF
     }
     edit(["flag_format"], flagFormat || undefined)
 
-    if (form.mode !== "skip") {
+    if (token) {
+      const entries = playwrightEntries(config)
+      const extension = entries.find(
+        (entry) =>
+          entry.type === "local" && entry.command.some((arg) => arg === "--extension" || arg === "--extension=true"),
+      )
+      if (!extension && entries.length)
+        throw new SetupError("Token memerlukan konfigurasi Playwright dalam mode Extension.")
+      if (extension && !extension.disabled)
+        throw new SetupError("Playwright MCP sedang aktif. Wizard hanya menyimpan token pada entri nonaktif.")
+
       if (config.mcp !== undefined && !isRecord(config.mcp))
         throw new SetupError("Blok mcp di farcyse.json harus berupa objek.")
-      const mcp = config.mcp ?? {}
-      if (mcp.servers !== undefined && !isRecord(mcp.servers))
-        throw new SetupError("Blok mcp.servers di farcyse.json harus berupa objek.")
-      const previous = mcp.servers?.[stagedServer]
-      if (previous !== undefined && (!isRecord(previous) || previous.type !== "local"))
-        throw new SetupError("Entri playwright_setup harus berupa server MCP lokal.")
-      const environment = isRecord(previous?.environment) ? { ...previous.environment } : {}
-      const command = [
-        "npx",
-        "-y",
-        "@playwright/mcp@0.0.86",
-        ...(form.mode === "extension" ? ["--extension"] : ["--cdp-endpoint", cdp]),
-      ]
-      if (form.mode === "cdp") delete environment[tokenEnv]
-      if (token) {
-        const key = createHash("sha256").update(project.file).digest("hex")
-        const secret = path.join(secrets, key)
-        if (secret.includes("}")) throw new SetupError("Lokasi penyimpanan Extension Token tidak didukung.")
-        environment[tokenEnv] = `{file:${secret}}`
-        await mkdir(secrets, { recursive: true, mode: 0o700 })
-        await writeAtomic(secret, token + "\n")
+      const servers = config.mcp?.servers
+      const keys = extension?.keys ?? ["mcp", "servers", stagedServer]
+      if (!extension) {
+        if (servers !== undefined && !isRecord(servers))
+          throw new SetupError("Blok mcp.servers di farcyse.json harus berupa objek.")
+        if (servers?.[stagedServer] !== undefined || config.mcp?.[stagedServer] !== undefined)
+          throw new SetupError("Entri playwright_setup harus berupa server MCP lokal.")
+        edit(keys, {
+          type: "local",
+          command: ["npx", "-y", "@playwright/mcp@0.0.86", "--extension"],
+          disabled: true,
+          protocol: "legacy",
+        })
       }
-      edit(["mcp", "servers", stagedServer], {
-        disabled: true,
-        protocol: "legacy",
-        ...previous,
-        type: "local",
-        command,
-        environment: Object.keys(environment).length ? environment : undefined,
-      })
+      const key = createHash("sha256").update(project.file).digest("hex")
+      const secret = path.join(secrets, key)
+      if (secret.includes("}")) throw new SetupError("Lokasi penyimpanan Extension Token tidak didukung.")
+      edit([...keys, "environment", tokenEnv], `{file:${secret}}`)
+      await mkdir(secrets, { recursive: true, mode: 0o700 })
+      await writeAtomic(secret, token + "\n")
     }
     if (text !== project.text || !project.exists) await writeAtomic(project.file, text)
   })
@@ -155,14 +178,14 @@ export async function saveKickoff(directory: string, options: KickoffOptions) {
     "Kickoff FarCyse",
     ...(options.localReadiness
       ? [
-          "- Ringkas kesiapan lokal dari .farcyse/doctor-report.json. Jika laporan belum ada, minta saya menjalankan Doctor.",
+          "- Ringkas kesiapan lokal dan tools yang belum tersedia dari .farcyse/doctor-report.json. Jika laporan belum ada, minta saya menjalankan Doctor.",
         ]
       : []),
     ...(options.publicRules
       ? [
           typeof url === "string" && setupUrlValid(url)
-            ? `- Bantu saya meninjau aturan publik lomba secara manual. URL yang tercatat: ${JSON.stringify(url)}. Minta saya memberikan teks aturan untuk diringkas.`
-            : "- Tanyakan URL lomba dan minta saya memberikan teks aturan publik untuk diringkas.",
+            ? `- Rangkum aturan dan jadwal publik dari halaman resmi lomba di ${JSON.stringify(url)}.`
+            : "- Tanyakan URL lomba atau halaman aturan resminya. Rangkum aturan dan jadwal publik yang tersedia.",
         ]
       : []),
   ].join("\n")

@@ -7,6 +7,7 @@ import { useTheme } from "../context/theme"
 import { DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { Spinner } from "./spinner"
 import {
+  setupBack,
   setupStart,
   setupTransition,
   type DoctorSummary,
@@ -16,18 +17,13 @@ import {
   type SetupWizard,
 } from "./setup"
 
-const modes = [
-  { value: "extension", label: "Extension + Token" },
-  { value: "cdp", label: "CDP Endpoint" },
-  { value: "skip", label: "Lewati" },
-] as const
-
 const kickoffOptions = [
   { key: "localReadiness", label: "Rangkum hasil Doctor" },
-  { key: "publicRules", label: "Tinjau aturan publik secara manual" },
+  { key: "publicRules", label: "Tinjau aturan publik" },
 ] as const
 
-type Field = "url" | "mode" | "token" | "cdp" | "flagFormat"
+const fields = ["url", "token", "flagFormat"] as const
+type Field = (typeof fields)[number]
 
 const titles = {
   load: "Setup FarCyse",
@@ -35,15 +31,15 @@ const titles = {
   config: "2/4  Lomba dan Playwright",
   doctor: "3/4  Doctor",
   report: "3/4  Hasil Doctor",
-  kickoff: "4/4  Kickoff manual",
+  kickoff: "4/4  Mode Kickoff Agen",
   closed: "",
 }
 
 const actions = {
   load: { confirm: "Coba lagi", skip: "Masuk Chat" },
   init: { confirm: "Inisialisasi", skip: "Masuk Chat" },
-  config: { confirm: "Simpan & Lanjut", skip: "Lewati ke Doctor" },
-  doctor: { confirm: "Jalankan Doctor", skip: "Lewati ke Kickoff" },
+  config: { confirm: "Simpan & Lanjut", skip: "Lewati" },
+  doctor: { confirm: "Jalankan Doctor", skip: "Lewati" },
   report: { confirm: "Lanjut ke Kickoff", skip: "Masuk Chat" },
   kickoff: { confirm: "Siapkan Draf", skip: "Masuk Chat" },
   closed: { confirm: "", skip: "" },
@@ -54,16 +50,19 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
   const renderer = useRenderer()
   const dimensions = useTerminalDimensions()
   const theme = useTheme().surface("dialog")
+  const [start, setStart] = createSignal<ReturnType<typeof setupStart>>("config")
   const [step, setStep] = createSignal<SetupStep | "load">("load")
+  const [initialized, setInitialized] = createSignal(false)
   const [busy, setBusy] = createSignal("")
   const [error, setError] = createSignal("")
-  const [report, setReport] = createSignal<DoctorSummary[]>([])
+  const [report, setReport] = createSignal<DoctorSummary[]>()
   const [field, setField] = createSignal<Field>("url")
   const [selected, setSelected] = createSignal(0)
-  const [form, setForm] = createStore<SetupForm>({ url: "", mode: "skip", token: "", cdp: "", flagFormat: "" })
+  const [form, setForm] = createStore<SetupForm>({ url: "", token: "", flagFormat: "" })
   const [kickoff, setKickoff] = createStore<KickoffOptions>({ localReadiness: true, publicRules: true })
   let closed = false
   const [tokenInput, setTokenInput] = createSignal<BoxRenderable>()
+  const [tokenCursor, setTokenCursor] = createSignal(0)
 
   onCleanup(() => {
     closed = true
@@ -74,7 +73,6 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
     setError("")
     const next = current === "load" ? "closed" : setupTransition(current, action)
     if (next === "closed") return dialog.clear()
-    if (current === "config") setForm("token", "")
     setStep(next)
   }
 
@@ -98,9 +96,12 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       "Membaca workspace…",
       () => props.service.load(props.directory),
       (result) => {
+        const first = setupStart(result.exists)
+        setStart(first)
         setForm(result.form)
+        setTokenCursor(result.form.token.length)
         if (result.kickoff) setKickoff(result.kickoff)
-        setStep(setupStart(result.exists))
+        setStep(first)
       },
       "Workspace tidak dapat dibaca.",
     )
@@ -117,10 +118,14 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       case "load":
         return load()
       case "init":
+        if (initialized()) return advance("next")
         return run(
           "Menginisialisasi workspace…",
           () => props.service.initialize(props.directory),
-          () => advance("next"),
+          () => {
+            setInitialized(true)
+            advance("next")
+          },
           "Workspace gagal diinisialisasi.",
         )
       case "config":
@@ -165,20 +170,23 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
     advance("skip")
   }
 
+  const backStep = () => {
+    const current = step()
+    if (current === "load" || busy()) return
+    return setupBack(current, start(), report() !== undefined)
+  }
+
+  function back() {
+    const next = backStep()
+    if (!next) return
+    setError("")
+    setStep(next)
+  }
+
   function move(delta: number) {
     if (step() === "kickoff") return setSelected((i) => (i + delta + kickoffOptions.length) % kickoffOptions.length)
     if (step() !== "config") return
-    const fields: Field[] = ["url", "mode"]
-    if (form.mode === "extension") fields.push("token")
-    if (form.mode === "cdp") fields.push("cdp")
-    fields.push("flagFormat")
     setField(fields[(fields.indexOf(field()) + delta + fields.length) % fields.length])
-  }
-
-  function changeMode(delta: number) {
-    const current = modes.findIndex((mode) => mode.value === form.mode)
-    setForm("mode", modes[(current + delta + modes.length) % modes.length].value)
-    setError("")
   }
 
   function toggle(index: number) {
@@ -188,14 +196,15 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
     setError("")
   }
 
-  const configMode = () => step() === "config" && field() === "mode"
   const checklist = () => step() === "kickoff"
+  const backAction = { title: "Kembali", key: "Ctrl+B", onTrigger: back }
   Keymap.createLayer(() => ({
     mode: "modal",
     priority: 2,
     commands: [
       { bind: "return", title: "Lanjutkan setup", group: "Dialog", run: confirm },
       { bind: "escape", title: "Lewati langkah setup", group: "Dialog", run: skip },
+      ...(backStep() ? [{ bind: "ctrl+b", title: backAction.title, group: "Dialog", run: back }] : []),
       {
         bind: "ctrl+c",
         title: "Keluar dari setup",
@@ -212,13 +221,6 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
             { bind: "shift+tab", title: "Baris sebelumnya", group: "Dialog", run: () => move(-1) },
           ]
         : []),
-      ...(!busy() && configMode()
-        ? [
-            { bind: "left", title: "Mode sebelumnya", group: "Dialog", run: () => changeMode(-1) },
-            { bind: "right", title: "Mode berikutnya", group: "Dialog", run: () => changeMode(1) },
-            { bind: "space", title: "Ganti mode", group: "Dialog", run: () => changeMode(1) },
-          ]
-        : []),
       ...(!busy() && checklist()
         ? [{ bind: "space", title: "Ubah pilihan", group: "Dialog", run: () => toggle(selected()) }]
         : []),
@@ -229,7 +231,7 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
   const marked = (name: string, focused: boolean) => `${focused ? "›" : " "} ${name}`
   const fieldColor = (focused: boolean) => (focused ? theme.text.formfield.focused : theme.text.formfield.base)
 
-  function fieldInput(key: "url" | "cdp" | "flagFormat", label: string, placeholder: string) {
+  function fieldInput(key: "url" | "flagFormat", label: string, placeholder: string) {
     return (
       <SetupInput
         label={marked(label, active(key))}
@@ -254,9 +256,21 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
     else input.blur()
   })
 
-  const appendToken = (value: string) => {
-    setForm("token", (token) => (token + value.replace(/[^\x21-\x7e]/gu, "")).slice(0, 4096))
+  function editToken(from: number, to: number, value = "") {
+    const available = 4096 - form.token.length + to - from
+    const text = value.replace(/[^\x21-\x7e]/gu, "").slice(0, available)
+    setForm("token", (token) => token.slice(0, from) + text + token.slice(to))
+    setTokenCursor(from + text.length)
     setError("")
+  }
+
+  const maskedToken = () => {
+    if (!form.token) return "Opsional · kosongkan untuk lewati"
+    if (!active("token")) return "•".repeat(Math.min(24, form.token.length))
+    const cursor = tokenCursor()
+    const start = Math.max(0, cursor - 18)
+    const end = Math.min(form.token.length, start + 24)
+    return "•".repeat(cursor - start) + "│" + "•".repeat(end - cursor)
   }
 
   return (
@@ -264,8 +278,18 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       header={<DialogHeader title={titles[step()]} onClose={skip} />}
       footer={{
         actions: {
-          secondary: busy() ? [] : [{ title: actions[step()].skip, key: "Esc", onTrigger: skip }],
-          primary: busy() ? [] : [{ title: actions[step()].confirm, key: "Enter", onTrigger: confirm }],
+          secondary: busy()
+            ? []
+            : [...(backStep() ? [backAction] : []), { title: actions[step()].skip, key: "Esc", onTrigger: skip }],
+          primary: busy()
+            ? []
+            : [
+                {
+                  title: step() === "init" && initialized() ? "Lanjut" : actions[step()].confirm,
+                  key: "Enter",
+                  onTrigger: confirm,
+                },
+              ],
         },
       }}
     >
@@ -273,52 +297,39 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
         <Switch>
           <Match when={step() === "init"}>
             <text fg={theme.text.base} wrapMode="word">
-              Folder ini belum diinisialisasi untuk CTF. Siapkan workspace FarCyse sekarang?
+              {initialized()
+                ? "Workspace FarCyse sudah siap."
+                : "Folder ini belum diinisialisasi untuk CTF. Siapkan workspace FarCyse sekarang?"}
             </text>
           </Match>
           <Match when={step() === "config"}>
             <box gap={1}>
               {fieldInput("url", "URL Web Lomba", "https://contoh.org/")}
               <box
+                ref={setTokenInput}
+                focusable
                 onMouseUp={() => {
-                  if (busy()) return
-                  setField("mode")
-                  changeMode(1)
+                  if (!busy()) setField("token")
+                }}
+                onKeyDown={(event) => {
+                  if (!active("token") || event.ctrl || event.super || event.meta) return
+                  const cursor = tokenCursor()
+                  if (event.name === "left") return setTokenCursor(Math.max(0, cursor - 1))
+                  if (event.name === "right") return setTokenCursor(Math.min(form.token.length, cursor + 1))
+                  if (event.name === "backspace" && cursor > 0) return editToken(cursor - 1, cursor)
+                  if (/^[\x21-\x7e]$/u.test(event.sequence)) editToken(cursor, cursor, event.sequence)
+                }}
+                onPaste={(event) => {
+                  if (!active("token")) return
+                  event.preventDefault()
+                  editToken(tokenCursor(), tokenCursor(), decodePasteBytes(event.bytes).trim())
                 }}
               >
-                <text fg={fieldColor(active("mode"))}>{marked("Mode Playwright MCP", active("mode"))}</text>
-                <text marginLeft={2} fg={fieldColor(active("mode"))}>
-                  {modes.find((mode) => mode.value === form.mode)?.label} · ←/→
+                <text fg={fieldColor(active("token"))}>{marked("Playwright Extension Token", active("token"))}</text>
+                <text marginLeft={2} wrapMode="word" fg={form.token ? fieldColor(active("token")) : theme.text.muted}>
+                  {maskedToken()}
                 </text>
               </box>
-              <Show when={form.mode === "extension"}>
-                <box
-                  ref={setTokenInput}
-                  focusable
-                  onMouseUp={() => {
-                    if (!busy()) setField("token")
-                  }}
-                  onKeyDown={(event) => {
-                    if (!active("token")) return
-                    if (event.name === "backspace") {
-                      setForm("token", (token) => token.slice(0, -1))
-                    } else if (!event.ctrl && !event.super && !event.meta && /^[\x21-\x7e]$/u.test(event.sequence)) {
-                      appendToken(event.sequence)
-                    }
-                  }}
-                  onPaste={(event) => {
-                    if (!active("token")) return
-                    event.preventDefault()
-                    appendToken(decodePasteBytes(event.bytes).trim())
-                  }}
-                >
-                  <text fg={fieldColor(active("token"))}>{marked("Extension Token", active("token"))}</text>
-                  <text marginLeft={2} wrapMode="none" fg={form.token ? fieldColor(active("token")) : theme.text.muted}>
-                    {form.token ? "•".repeat(Math.min(24, form.token.length)) : "Opsional · ketik atau tempel"}
-                  </text>
-                </box>
-              </Show>
-              <Show when={form.mode === "cdp"}>{fieldInput("cdp", "CDP URL", "http://127.0.0.1:9222")}</Show>
               {fieldInput("flagFormat", "Format Flag", "CTF{...}")}
             </box>
           </Match>

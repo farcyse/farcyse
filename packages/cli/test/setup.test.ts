@@ -30,10 +30,17 @@ test("workspace initialization creates a starter config and local folders", asyn
   expect(await Bun.file(path.join(tmp.path, "farcyse.json")).json()).toEqual({})
 })
 
-test("setup edits JSONC in place, preserving sibling fields and older MCP servers", async () => {
+test("extension-only form saves the token in an existing entry and preserves other JSONC fields", async () => {
   await using tmp = await tmpdir()
+  await using secrets = await tmpdir()
   const file = path.join(tmp.path, "farcyse.json")
-  const fixture = { type: "local", command: ["npx", "@playwright/mcp", "--extension"], disabled: true }
+  const fixture = {
+    type: "local",
+    command: ["npx", "@playwright/mcp", "--browser", "chrome", "--extension"],
+    disabled: true,
+    codemode: false,
+    environment: { BROWSER_TEST: "keep" },
+  }
   const existing = {
     platform: { type: "ctfd", base_url: "https://old.example/", auth_type: "cookie", challenge_list_path: "/list" },
     mcp: {
@@ -45,16 +52,16 @@ test("setup edits JSONC in place, preserving sibling fields and older MCP server
   await writeFile(file, JSON.stringify(existing, null, 2).replace("{", "{\n  // preserve this comment"))
   const { form, exists } = await loadSetup(tmp.path)
   expect(exists).toBe(true)
-  expect(form.url).toBe(existing.platform.base_url)
-  expect(form.mode).toBe("extension")
+  expect(form).toEqual({ url: existing.platform.base_url, token: "", flagFormat: "" })
 
-  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+  await saveSetup(tmp.path, secrets.path, {
     ...form,
     url: "https://contest.example/",
     flagFormat: "CTF{...}",
-    mode: "cdp",
-    cdp: "",
+    token: "new-test-token",
   })
+  const [secret] = await readdir(secrets.path)
+  expect(await readFile(path.join(secrets.path, secret), "utf8")).toBe("new-test-token\n")
   const saved = await readFile(file, "utf8")
   expect(saved).toContain("// preserve this comment")
   expect(parse(saved)).toEqual({
@@ -65,33 +72,83 @@ test("setup edits JSONC in place, preserving sibling fields and older MCP server
       ...existing.mcp,
       servers: {
         ...existing.mcp.servers,
-        playwright_setup: {
-          type: "local",
-          command: ["npx", "-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", "http://127.0.0.1:9222"],
-          disabled: true,
-          protocol: "legacy",
+        playwright_fixture: {
+          ...fixture,
+          environment: {
+            ...fixture.environment,
+            PLAYWRIGHT_MCP_EXTENSION_TOKEN: `{file:${path.join(secrets.path, secret)}}`,
+          },
         },
       },
     },
   })
   expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
   const summary = summarizeDoctor(await doctorConfigChecks(tmp.path))
-  expect(summary).toContainEqual({ label: "Playwright MCP", status: "OK", detail: "cdp-endpoint · belum diaktifkan" })
+  expect(summary).toContainEqual({ label: "Playwright MCP", status: "WARN", detail: "extension · nonaktif" })
   expect(summary).toContainEqual({ label: "URL lomba", status: "OK", detail: "Format URL valid" })
 })
+
+test("a blank token preserves CDP and the Doctor still checks the original entry", async () => {
+  await using tmp = await tmpdir()
+  const file = path.join(tmp.path, "farcyse.json")
+  const primary = { type: "local", command: ["npx", "@playwright/mcp", "--cdp-endpoint", "http://localhost:9223"] }
+  const staged = { type: "local", command: ["npx", "@playwright/mcp", "--extension"], disabled: true }
+  const servers = { playwright_setup: staged, playwright_fixture: primary }
+  await Bun.write(file, JSON.stringify({ mcp: { servers } }))
+  const { form } = await loadSetup(tmp.path)
+  expect(summarizeDoctor(await doctorConfigChecks(tmp.path))).toContainEqual({
+    label: "Playwright MCP",
+    status: "OK",
+    detail: expect.stringContaining("--cdp-endpoint"),
+  })
+  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, flagFormat: "CTF{...}" })
+  expect(await Bun.file(file).json()).toEqual({ mcp: { servers }, flag_format: "CTF{...}" })
+  expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
+})
+
+test.each(["native", "legacy"] as const)(
+  "a blank token leaves the existing %s extension enabled and retains its credential reference",
+  async (layout) => {
+    await using tmp = await tmpdir()
+    const file = path.join(tmp.path, "farcyse.json")
+    const entry = {
+      type: "local",
+      command: ["npx", "@playwright/mcp", "--extension"],
+      cwd: "browser",
+      environment: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "{env:PLAYWRIGHT_MCP_EXTENSION_TOKEN}" },
+    }
+    const mcp = (server: object) =>
+      layout === "native" ? { servers: { local_browser: server } } : { local_browser: server }
+    await Bun.write(file, JSON.stringify({ mcp: mcp(entry) }))
+    const { form } = await loadSetup(tmp.path)
+    await saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, token: "  " })
+    await expect(
+      saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, token: "other-token" }),
+    ).rejects.toThrow("Playwright MCP sedang aktif")
+    expect(await Bun.file(file).json()).toEqual({ mcp: mcp(entry) })
+    expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
+  },
+)
 
 test("extension token stays outside the project config and is retained when left blank", async () => {
   await using workspace = await tmpdir()
   await using secrets = await tmpdir()
   const token = "fixture-extension-token"
   const { form } = await loadSetup(workspace.path)
-  await saveSetup(workspace.path, secrets.path, { ...form, mode: "extension", token })
   const file = path.join(workspace.path, "farcyse.json")
+  await saveSetup(workspace.path, secrets.path, form)
+  expect(await Bun.file(file).json()).toEqual({})
+  expect(await readdir(secrets.path)).toEqual([])
+  await saveSetup(workspace.path, secrets.path, { ...form, token })
   const saved = await readFile(file, "utf8")
   expect(saved).not.toContain(token)
   const [secret] = await readdir(secrets.path)
   expect(await readFile(path.join(secrets.path, secret), "utf8")).toBe(token + "\n")
   const config = JSON.parse(saved)
+  expect(config.mcp.servers.playwright_setup).toMatchObject({
+    command: ["npx", "-y", "@playwright/mcp@0.0.86", "--extension"],
+    disabled: true,
+  })
   expect(config.mcp.servers.playwright_setup.environment.PLAYWRIGHT_MCP_EXTENSION_TOKEN).toBe(
     `{file:${path.join(secrets.path, secret)}}`,
   )
@@ -100,6 +157,21 @@ test("extension token stays outside the project config and is retained when left
   expect(reopened.form.token).toBe("")
   await saveSetup(workspace.path, secrets.path, reopened.form)
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual(config)
+})
+
+test.each([
+  { type: "remote", url: "https://browser.example/mcp" },
+  { type: "local", command: ["npx", "@playwright/mcp", "--cdp-endpoint", "http://localhost:9223"], disabled: true },
+])("a token neither replaces nor duplicates a non-extension integration %j", async (server) => {
+  await using tmp = await tmpdir()
+  const file = path.join(tmp.path, "farcyse.json")
+  const config = { mcp: { servers: { playwright: server } } }
+  await Bun.write(file, JSON.stringify(config))
+  const { form } = await loadSetup(tmp.path)
+  await expect(saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, token: "new-token" })).rejects.toThrow(
+    "Token memerlukan konfigurasi Playwright dalam mode Extension",
+  )
+  expect(await Bun.file(file).json()).toEqual(config)
 })
 
 test("invalid input leaves the authored config and extension token untouched", async () => {
@@ -111,7 +183,6 @@ test("invalid input leaves the authored config and extension token untouched", a
     saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
       ...form,
       url: "file:///tmp",
-      mode: "extension",
       token: "fixture",
     }),
   ).rejects.toThrow("Masukkan URL lomba")
@@ -136,4 +207,15 @@ test("a blank checklist does not write kickoff preferences", async () => {
   await using tmp = await tmpdir()
   await expect(saveKickoff(tmp.path, { localReadiness: false, publicRules: false })).rejects.toThrow("setidaknya satu")
   expect(await readdir(tmp.path)).toEqual([])
+})
+
+test("a public rules draft can use the saved event URL", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(
+    path.join(tmp.path, "farcyse.json"),
+    JSON.stringify({ platform: { base_url: "https://contest.example/" } }),
+  )
+  const draft = await saveKickoff(tmp.path, { localReadiness: false, publicRules: true })
+  expect(draft).toContain('Rangkum aturan dan jadwal publik dari halaman resmi lomba di "https://contest.example/"')
+  expect(draft).not.toContain("Tanyakan URL")
 })

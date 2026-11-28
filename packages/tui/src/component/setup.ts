@@ -1,8 +1,6 @@
 export type SetupForm = {
   url: string
-  mode: "skip" | "extension" | "cdp"
   token: string
-  cdp: string
   flagFormat: string
 }
 
@@ -42,4 +40,14 @@ const transitions = {
 
 export function setupTransition(step: SetupStep, action: "next" | "skip"): SetupStep {
   return transitions[step][action]
+}
+
+export function setupBack(
+  step: SetupStep,
+  start: ReturnType<typeof setupStart>,
+  hasReport: boolean,
+): SetupStep | undefined {
+  if (step === "config" && start === "init") return "init"
+  if (step === "doctor" || step === "report") return "config"
+  if (step === "kickoff") return hasReport ? "report" : "doctor"
 }
