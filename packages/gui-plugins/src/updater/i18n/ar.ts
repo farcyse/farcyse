@@ -32,7 +32,7 @@ export default {
   "action.reload": "إعادة التحميل للتحديث",
   "action.reloading": "جارٍ إعادة التحميل…",
   "web.ready.title": "التحديث جاهز",
-  "web.ready.message": "إصدار جديد من OpenCode جاهز. أعد التحميل لاستخدامه في كل النوافذ المفتوحة.",
+  "web.ready.message": "إصدار جديد من FarCyse جاهز. أعد التحميل لاستخدامه في كل النوافذ المفتوحة.",
   "web.reload": "إعادة التحميل",
   "web.reset.title": "إعادة التحميل من الخادم",
   "web.reset.description": "مسح النسخة المحفوظة من التطبيق وتحميل الإصدار الحالي من الخادم",

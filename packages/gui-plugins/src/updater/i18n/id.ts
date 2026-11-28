@@ -32,8 +32,7 @@ export default {
   "action.reload": "Muat ulang untuk memperbarui",
   "action.reloading": "Memuat ulang…",
   "web.ready.title": "Pembaruan siap",
-  "web.ready.message":
-    "Versi baru OpenCode sudah siap. Muat ulang untuk menggunakannya di setiap jendela yang terbuka.",
+  "web.ready.message": "Versi baru FarCyse sudah siap. Muat ulang untuk menggunakannya di setiap jendela yang terbuka.",
   "web.reload": "Muat ulang",
   "web.reset.title": "Muat ulang dari server",
   "web.reset.description": "Hapus salinan aplikasi yang tersimpan dan muat versi terkini dari server",

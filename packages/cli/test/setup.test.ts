@@ -42,17 +42,30 @@ test("extension-only form saves the token in an existing entry and preserves oth
     environment: { BROWSER_TEST: "keep" },
   }
   const existing = {
-    platform: { type: "ctfd", base_url: "https://old.example/", auth_type: "cookie", challenge_list_path: "/list" },
+    platform: {
+      type: "ctfd",
+      base_url: "https://old.example/",
+      auth_type: "cookie",
+      challenge_list_path: "/list",
+    },
     mcp: {
       timeout: { catalog: 1000 },
-      servers: { playwright_fixture: fixture, docs: { type: "remote", url: "https://docs.example" } },
+      servers: {
+        playwright_fixture: fixture,
+        docs: { type: "remote", url: "https://docs.example" },
+      },
     },
     custom: { keep: true },
   }
   await writeFile(file, JSON.stringify(existing, null, 2).replace("{", "{\n  // preserve this comment"))
   const { form, exists } = await loadSetup(tmp.path)
   expect(exists).toBe(true)
-  expect(form).toEqual({ url: existing.platform.base_url, token: "", flagFormat: "" })
+  expect(form).toEqual({
+    url: existing.platform.base_url,
+    token: "",
+    flagFormat: "",
+    skill: "",
+  })
 
   await saveSetup(tmp.path, secrets.path, {
     ...form,
@@ -84,15 +97,30 @@ test("extension-only form saves the token in an existing entry and preserves oth
   })
   expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
   const summary = summarizeDoctor(await doctorConfigChecks(tmp.path))
-  expect(summary).toContainEqual({ label: "Playwright MCP", status: "WARN", detail: "extension · nonaktif" })
-  expect(summary).toContainEqual({ label: "URL lomba", status: "OK", detail: "Format URL valid" })
+  expect(summary).toContainEqual({
+    label: "Playwright MCP",
+    status: "WARN",
+    detail: "extension · nonaktif",
+  })
+  expect(summary).toContainEqual({
+    label: "URL lomba",
+    status: "OK",
+    detail: "Format URL valid",
+  })
 })
 
 test("a blank token preserves CDP and the Doctor still checks the original entry", async () => {
   await using tmp = await tmpdir()
   const file = path.join(tmp.path, "farcyse.json")
-  const primary = { type: "local", command: ["npx", "@playwright/mcp", "--cdp-endpoint", "http://localhost:9223"] }
-  const staged = { type: "local", command: ["npx", "@playwright/mcp", "--extension"], disabled: true }
+  const primary = {
+    type: "local",
+    command: ["npx", "@playwright/mcp", "--cdp-endpoint", "http://localhost:9223"],
+  }
+  const staged = {
+    type: "local",
+    command: ["npx", "@playwright/mcp", "--extension"],
+    disabled: true,
+  }
   const servers = { playwright_setup: staged, playwright_fixture: primary }
   await Bun.write(file, JSON.stringify({ mcp: { servers } }))
   const { form } = await loadSetup(tmp.path)
@@ -101,8 +129,14 @@ test("a blank token preserves CDP and the Doctor still checks the original entry
     status: "OK",
     detail: expect.stringContaining("--cdp-endpoint"),
   })
-  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, flagFormat: "CTF{...}" })
-  expect(await Bun.file(file).json()).toEqual({ mcp: { servers }, flag_format: "CTF{...}" })
+  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+    ...form,
+    flagFormat: "CTF{...}",
+  })
+  expect(await Bun.file(file).json()).toEqual({
+    mcp: { servers },
+    flag_format: "CTF{...}",
+  })
   expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
 })
 
@@ -115,15 +149,23 @@ test.each(["native", "legacy"] as const)(
       type: "local",
       command: ["npx", "@playwright/mcp", "--extension"],
       cwd: "browser",
-      environment: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "{env:PLAYWRIGHT_MCP_EXTENSION_TOKEN}" },
+      environment: {
+        PLAYWRIGHT_MCP_EXTENSION_TOKEN: "{env:PLAYWRIGHT_MCP_EXTENSION_TOKEN}",
+      },
     }
     const mcp = (server: object) =>
       layout === "native" ? { servers: { local_browser: server } } : { local_browser: server }
     await Bun.write(file, JSON.stringify({ mcp: mcp(entry) }))
     const { form } = await loadSetup(tmp.path)
-    await saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, token: "  " })
+    await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+      ...form,
+      token: "  ",
+    })
     await expect(
-      saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, token: "other-token" }),
+      saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+        ...form,
+        token: "other-token",
+      }),
     ).rejects.toThrow("Playwright MCP sedang aktif")
     expect(await Bun.file(file).json()).toEqual({ mcp: mcp(entry) })
     expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
@@ -161,16 +203,23 @@ test("extension token stays outside the project config and is retained when left
 
 test.each([
   { type: "remote", url: "https://browser.example/mcp" },
-  { type: "local", command: ["npx", "@playwright/mcp", "--cdp-endpoint", "http://localhost:9223"], disabled: true },
+  {
+    type: "local",
+    command: ["npx", "@playwright/mcp", "--cdp-endpoint", "http://localhost:9223"],
+    disabled: true,
+  },
 ])("a token neither replaces nor duplicates a non-extension integration %j", async (server) => {
   await using tmp = await tmpdir()
   const file = path.join(tmp.path, "farcyse.json")
   const config = { mcp: { servers: { playwright: server } } }
   await Bun.write(file, JSON.stringify(config))
   const { form } = await loadSetup(tmp.path)
-  await expect(saveSetup(tmp.path, path.join(tmp.path, "secrets"), { ...form, token: "new-token" })).rejects.toThrow(
-    "Token memerlukan konfigurasi Playwright dalam mode Extension",
-  )
+  await expect(
+    saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+      ...form,
+      token: "new-token",
+    }),
+  ).rejects.toThrow("Token memerlukan konfigurasi Playwright dalam mode Extension")
   expect(await Bun.file(file).json()).toEqual(config)
 })
 
@@ -190,22 +239,62 @@ test("invalid input leaves the authored config and extension token untouched", a
   expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
 })
 
+const kickoffAll = {
+  localReadiness: true,
+  publicRules: true,
+  autoWatch: true,
+  autoSync: true,
+  autoSubmit: true,
+  autoWriteup: true,
+}
+
 test.each([
-  { localReadiness: true, publicRules: true },
-  { localReadiness: true, publicRules: false },
-  { localReadiness: false, publicRules: true },
+  kickoffAll,
+  { ...kickoffAll, autoWriteup: false },
+  {
+    localReadiness: true,
+    publicRules: false,
+    autoWatch: false,
+    autoSync: false,
+    autoSubmit: true,
+    autoWriteup: false,
+  },
+  {
+    localReadiness: false,
+    publicRules: true,
+    autoWatch: true,
+    autoSync: false,
+    autoSubmit: false,
+    autoWriteup: true,
+  },
 ])("kickoff draft follows the saved selections %j", async (options) => {
   await using tmp = await tmpdir()
   const draft = await saveKickoff(tmp.path, options)
   expect(draft.includes(".farcyse/doctor-report.json")).toBe(options.localReadiness)
   expect(draft.includes("Tanyakan URL lomba")).toBe(options.publicRules)
+  expect(draft.includes("sync-manifest.json")).toBe(options.autoWatch)
+  expect(draft.includes("30 detik")).toBe(options.autoWatch)
+  expect(draft.includes("3-5 menit")).toBe(options.autoWatch)
+  expect(draft.includes("quick-win")).toBe(options.autoSync)
+  expect(draft.includes("boleh langsung mengirim")).toBe(options.autoSubmit)
+  expect(draft.includes("minta konfirmasi")).toBe(!options.autoSubmit)
+  expect(draft.includes("/writeup")).toBe(options.autoWriteup)
   expect(await Bun.file(path.join(tmp.path, ".farcyse", "kickoff.json")).json()).toEqual(options)
   expect((await loadSetup(tmp.path)).kickoff).toEqual(options)
 })
 
 test("a blank checklist does not write kickoff preferences", async () => {
   await using tmp = await tmpdir()
-  await expect(saveKickoff(tmp.path, { localReadiness: false, publicRules: false })).rejects.toThrow("setidaknya satu")
+  await expect(
+    saveKickoff(tmp.path, {
+      localReadiness: false,
+      publicRules: false,
+      autoWatch: false,
+      autoSync: false,
+      autoSubmit: false,
+      autoWriteup: false,
+    }),
+  ).rejects.toThrow("setidaknya satu")
   expect(await readdir(tmp.path)).toEqual([])
 })
 
@@ -215,7 +304,104 @@ test("a public rules draft can use the saved event URL", async () => {
     path.join(tmp.path, "farcyse.json"),
     JSON.stringify({ platform: { base_url: "https://contest.example/" } }),
   )
-  const draft = await saveKickoff(tmp.path, { localReadiness: false, publicRules: true })
-  expect(draft).toContain('Rangkum aturan dan jadwal publik dari halaman resmi lomba di "https://contest.example/"')
+  const draft = await saveKickoff(tmp.path, {
+    ...kickoffAll,
+    localReadiness: false,
+    autoWriteup: false,
+  })
+  expect(draft).toContain('Buka "https://contest.example/" lewat Playwright MCP')
   expect(draft).not.toContain("Tanyakan URL")
+})
+
+test("a blank personal skill keeps the saved custom skills", async () => {
+  await using tmp = await tmpdir()
+  const file = path.join(tmp.path, "farcyse.json")
+  const config = {
+    custom_skills: [{ name: "lama", source: "catatan lama", instructions: "catatan lama" }],
+  }
+  await Bun.write(file, JSON.stringify(config))
+  const { form } = await loadSetup(tmp.path)
+  expect(form.skill).toBe("catatan lama")
+  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+    ...form,
+    skill: "",
+  })
+  expect(await Bun.file(file).json()).toEqual(config)
+})
+
+test("a local SKILL.md file is copied beside built-in skills without overwriting them", async () => {
+  await using tmp = await tmpdir()
+  await using source = await tmpdir()
+  const builtin = path.join(tmp.path, ".farcyse", "skills", "web-playbook", "SKILL.md")
+  await mkdir(path.dirname(builtin), { recursive: true })
+  await writeFile(builtin, "# builtin\n")
+  const mine = path.join(source.path, "web-playbook.md")
+  await writeFile(mine, "# my skill\n")
+  const { form } = await loadSetup(tmp.path)
+  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+    ...form,
+    skill: mine,
+  })
+  expect(await readFile(builtin, "utf8")).toBe("# builtin\n")
+  expect(await readFile(path.join(tmp.path, ".farcyse", "skills", "web-playbook-custom", "SKILL.md"), "utf8")).toBe(
+    "# my skill\n",
+  )
+  expect(await Bun.file(path.join(tmp.path, "farcyse.json")).json()).toEqual({
+    custom_skills: [
+      {
+        name: "web-playbook-custom",
+        source: mine,
+        path: ".farcyse/skills/web-playbook-custom/SKILL.md",
+      },
+    ],
+  })
+  expect((await loadSetup(tmp.path)).form.skill).toBe(mine)
+  const draft = await saveKickoff(tmp.path, kickoffAll)
+  expect(draft).toContain("Skill Pribadi di .farcyse/skills/web-playbook-custom/SKILL.md")
+})
+
+test("a local skill folder is copied with its supporting files", async () => {
+  await using tmp = await tmpdir()
+  await using source = await tmpdir()
+  const folder = path.join(source.path, "My Skill")
+  await mkdir(folder)
+  await writeFile(path.join(folder, "SKILL.md"), "# dir skill\n")
+  await writeFile(path.join(folder, "notes.txt"), "helper\n")
+  const { form } = await loadSetup(tmp.path)
+  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+    ...form,
+    skill: folder,
+  })
+  expect(await readFile(path.join(tmp.path, ".farcyse", "skills", "my-skill", "SKILL.md"), "utf8")).toBe(
+    "# dir skill\n",
+  )
+  expect(await readFile(path.join(tmp.path, ".farcyse", "skills", "my-skill", "notes.txt"), "utf8")).toBe("helper\n")
+  expect((await Bun.file(path.join(tmp.path, "farcyse.json")).json()).custom_skills).toEqual([
+    {
+      name: "my-skill",
+      source: folder,
+      path: ".farcyse/skills/my-skill/SKILL.md",
+    },
+  ])
+})
+
+test("a short note is stored as a custom instruction and referenced by the kickoff draft", async () => {
+  await using tmp = await tmpdir()
+  const { form } = await loadSetup(tmp.path)
+  await saveSetup(tmp.path, path.join(tmp.path, "secrets"), {
+    ...form,
+    skill: "fokus ke pwn dan crypto",
+  })
+  expect(await Bun.file(path.join(tmp.path, "farcyse.json")).json()).toEqual({
+    custom_skills: [
+      {
+        name: "catatan-pribadi",
+        source: "fokus ke pwn dan crypto",
+        instructions: "fokus ke pwn dan crypto",
+      },
+    ],
+  })
+  expect(await readdir(tmp.path)).toEqual(["farcyse.json"])
+  const draft = await saveKickoff(tmp.path, kickoffAll)
+  expect(draft).toContain("Skill Pribadi (catatan): fokus ke pwn dan crypto")
 })

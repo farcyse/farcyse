@@ -51,7 +51,7 @@ export function DialogUpdate(props: {
           : undefined
     return [
       {
-        label: "Skip",
+        label: type === "npm" ? "Close" : "Skip",
         run: () => {
           props.skip()
           dialog.clear()
@@ -85,10 +85,10 @@ export function DialogUpdate(props: {
         <DialogHeader
           title={
             state().type === "installing"
-              ? "Updating OpenCode"
+              ? "Updating FarCyse"
               : state().type === "available" || state().type === "failed"
                 ? "Update available"
-                : "Update"
+                : "Update FarCyse"
           }
         />
       }
@@ -110,21 +110,38 @@ export function DialogUpdate(props: {
             </Match>
             <Match when={current.type === "available"}>
               <text fg={theme.text.muted}>
-                An update is available. After installing, you'll be prompted to restart OpenCode.
+                An update is available. After installing, you'll be prompted to restart FarCyse.
               </text>
             </Match>
             <Match when={current.type === "installing"}>
               <Spinner shimmer={theme.text.base}>
-                {current.type === "installing" ? `Installing OpenCode ${current.version}…` : ""}
+                {current.type === "installing" ? `Installing FarCyse ${current.version}…` : ""}
               </Spinner>
             </Match>
             <Match when={current.type === "installed"}>
               <text fg={theme.text.muted} wrapMode="word">
-                Update successful! Restart closes OpenCode, then run opencode to use the new version.
+                Update successful! Restart closes FarCyse. Run farcyse to use the new version.
               </text>
             </Match>
             <Match when={current.type === "current"}>
-              <text fg={theme.text.muted}>OpenCode is already up to date.</text>
+              <text fg={theme.text.muted}>FarCyse is already up to date.</text>
+            </Match>
+            <Match when={current.type === "npm" && current}>
+              {(result) => (
+                <box flexDirection="column">
+                  <text fg={theme.text.base} wrapMode="word">
+                    Installed version {result().installedVersion}
+                  </text>
+                  <text fg={theme.text.base} wrapMode="word">
+                    Latest on npm {result().latestVersion ?? "unavailable"}
+                  </text>
+                  <Show when={result().updateAvailable}>
+                    <text fg={theme.text.muted} wrapMode="word">
+                      Run npm install -g @farcyse/cli@latest to update FarCyse.
+                    </text>
+                  </Show>
+                </box>
+              )}
             </Match>
             <Match when={current.type === "unavailable"}>
               <text fg={theme.text.muted} wrapMode="word">

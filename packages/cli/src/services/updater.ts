@@ -9,14 +9,15 @@ import path from "node:path"
 import { stripVTControlCharacters } from "node:util"
 import { RetainedImage } from "./retained-image"
 import { privatePackageName } from "./private-package"
+import { makeNpmUpdateCheck, type NpmUpdateCheck } from "./npm-update"
 import { action, parseReleaseVersion, type Policy } from "./updater-action"
 import { errorMessage } from "../util/error"
 
 export const methods = ["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"] as const
 
 export type Method = (typeof methods)[number]
-export type RunResult = { readonly type: "available" | "installed"; readonly version: string }
-export type CheckResult = RunResult | { readonly type: "unavailable"; readonly message: string }
+export type RunResult = { readonly type: "available" | "installed"; readonly version: string; readonly npm?: true }
+export type CheckResult = RunResult | NpmUpdateCheck | { readonly type: "unavailable"; readonly message: string }
 
 export class UpgradeError extends Error {
   readonly title: string
@@ -142,6 +143,18 @@ export function decodePolicy(text: string): Policy | undefined {
   if (input.autoupdate === true) return "auto"
 }
 
+const readUpdatePolicy = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, directory: string) {
+  const values = yield* Effect.forEach(["config.json", "opencode.json", "opencode.jsonc"], (name) =>
+    fs.readFileString(path.join(directory, name)).pipe(
+      Effect.map(decodePolicy),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  )
+  return values.findLast((value) => value !== undefined) ?? "notify"
+})
+
+const autoUpdateDisabled = () => ["1", "true"].includes(process.env.FARCYSE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")
+
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const global = yield* Global.Service
@@ -195,16 +208,6 @@ const make = Effect.gen(function* () {
       ? path.join(npmBin, "npm")
       : undefined
   const npm = prefixNpm ?? "npm"
-
-  const readPolicy = Effect.fnUntraced(function* () {
-    const values = yield* Effect.forEach(["config.json", "opencode.json", "opencode.jsonc"], (name) =>
-      fs.readFileString(path.join(global.config, name)).pipe(
-        Effect.map(decodePolicy),
-        Effect.orElseSucceed(() => undefined),
-      ),
-    )
-    return values.findLast((value) => value !== undefined) ?? "notify"
-  })
 
   const exec = Effect.fnUntraced(function* (command: string[], timeout: Duration.Input = "30 seconds") {
     // The prefix's npm and the package's postinstall run `node` from PATH, which may be missing or belong to another
@@ -609,7 +612,7 @@ const make = Effect.gen(function* () {
   })
 
   const inspect = Effect.fnUntraced(function* () {
-    if (OPENCODE_LOCAL || ["1", "true"].includes(process.env.FARCYSE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
+    if (OPENCODE_LOCAL || autoUpdateDisabled()) {
       yield* Effect.logInfo("update check skipped", {
         reason: OPENCODE_LOCAL ? "local-install" : "disabled",
         version: OPENCODE_VERSION,
@@ -617,7 +620,7 @@ const make = Effect.gen(function* () {
       })
       return undefined
     }
-    const policy = yield* readPolicy()
+    const policy = yield* readUpdatePolicy(fs, global.config)
     if (policy === "disable") {
       yield* Effect.logInfo("update check skipped", { reason: "policy-disabled" })
       return undefined
@@ -720,6 +723,15 @@ export const privateDistributionLayer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const appProcess = yield* AppProcess.Service
+    const fs = yield* FileSystem.FileSystem
+    const global = yield* Global.Service
+    const check = yield* makeNpmUpdateCheck(OPENCODE_VERSION)
+    const run = Effect.fnUntraced(function* () {
+      if (OPENCODE_LOCAL || autoUpdateDisabled() || (yield* readUpdatePolicy(fs, global.config)) === "disable") return
+      const result = yield* check
+      if (result.updateAvailable && result.latestVersion)
+        return { type: "available" as const, version: result.latestVersion, npm: true as const }
+    })
     const bun = process.env.FARCYSE_PRIVATE_UNINSTALL_BUN
     const manager = process.env.FARCYSE_PRIVATE_UNINSTALL_NPM === "1" ? "npm" : bun ? "bun" : undefined
     const command =
@@ -727,8 +739,8 @@ export const privateDistributionLayer = Layer.effect(
         ? ["npm", "uninstall", "--global", privatePackageName]
         : [bun ?? "bun", "remove", "--global", privatePackageName]
     return Service.of({
-      run: () => Effect.succeed(undefined),
-      check: () => Effect.succeed({ type: "unavailable", message: privateDistributionMessage }),
+      run,
+      check: () => check,
       apply: privateDistributionError,
       method: () => Effect.succeed(manager),
       managed: privateDistributionError,

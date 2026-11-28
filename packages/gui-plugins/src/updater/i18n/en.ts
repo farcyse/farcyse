@@ -33,7 +33,7 @@ export default {
   "dialog.restart": "Restart",
   "dialog.later": "Later",
   "web.ready.title": "Update ready",
-  "web.ready.message": "A new version of OpenCode is ready. Reload to use it in every open window.",
+  "web.ready.message": "A new version of FarCyse is ready. Reload to use it in every open window.",
   "web.reload": "Reload",
   "web.reset.title": "Reload from server",
   "web.reset.description": "Clear the saved copy of the app and load the server's current version",

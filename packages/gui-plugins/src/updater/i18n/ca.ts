@@ -33,7 +33,7 @@ export default {
   "action.reloading": "S'està tornant a carregar…",
   "web.ready.title": "Actualització a punt",
   "web.ready.message":
-    "Hi ha una versió nova d'OpenCode a punt. Torneu a carregar per utilitzar-la a totes les finestres obertes.",
+    "Hi ha una versió nova d'FarCyse a punt. Torneu a carregar per utilitzar-la a totes les finestres obertes.",
   "web.reload": "Torna a carregar",
   "web.reset.title": "Torna a carregar des del servidor",
   "web.reset.description": "Esborra la còpia desada de l'aplicació i carrega la versió actual del servidor",

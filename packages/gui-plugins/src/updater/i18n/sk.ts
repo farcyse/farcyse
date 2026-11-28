@@ -33,7 +33,7 @@ export default {
   "action.reloading": "Znova sa načítava…",
   "web.ready.title": "Aktualizácia je pripravená",
   "web.ready.message":
-    "Nová verzia OpenCode je pripravená. Znova načítajte stránku, aby sa použila vo všetkých otvorených oknách.",
+    "Nová verzia FarCyse je pripravená. Znova načítajte stránku, aby sa použila vo všetkých otvorených oknách.",
   "web.reload": "Znova načítať",
   "web.reset.title": "Znova načítať zo servera",
   "web.reset.description": "Vymazať uloženú kópiu aplikácie a načítať aktuálnu verziu zo servera",

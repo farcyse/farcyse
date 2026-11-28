@@ -33,7 +33,7 @@ export default {
   "action.reloading": "Ponowne wczytywanie…",
   "web.ready.title": "Aktualizacja gotowa",
   "web.ready.message":
-    "Nowa wersja OpenCode jest gotowa. Wczytaj ponownie, aby używać jej we wszystkich otwartych oknach.",
+    "Nowa wersja FarCyse jest gotowa. Wczytaj ponownie, aby używać jej we wszystkich otwartych oknach.",
   "web.reload": "Wczytaj ponownie",
   "web.reset.title": "Wczytaj ponownie z serwera",
   "web.reset.description": "Wyczyść zapisaną kopię aplikacji i wczytaj bieżącą wersję z serwera",

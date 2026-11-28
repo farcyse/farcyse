@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { copyFile, cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser"
 import { Flock } from "@opencode/util/flock"
@@ -85,18 +85,26 @@ function strings(value: unknown): string[] {
 export async function loadSetup(directory: string) {
   const project = await readSetupProject(directory)
   const platform = isRecord(project.config.platform) ? project.config.platform : {}
+  const [skill] = customSkills(project.config)
   const form: SetupForm = {
     url: typeof platform.base_url === "string" ? platform.base_url : "",
     token: "",
     flagFormat: typeof project.config.flag_format === "string" ? project.config.flag_format : "",
+    skill: typeof skill?.source === "string" ? skill.source : "",
   }
   const saved: unknown = await Bun.file(path.join(directory, ".farcyse", "kickoff.json"))
     .json()
     .catch(() => undefined)
-  const kickoff =
-    isRecord(saved) && typeof saved.localReadiness === "boolean" && typeof saved.publicRules === "boolean"
-      ? { localReadiness: saved.localReadiness, publicRules: saved.publicRules }
-      : undefined
+  const kickoff = isRecord(saved)
+    ? {
+        localReadiness: saved.localReadiness !== false,
+        publicRules: saved.publicRules !== false,
+        autoWatch: saved.autoWatch !== false,
+        autoSync: saved.autoSync !== false,
+        autoSubmit: saved.autoSubmit !== false,
+        autoWriteup: saved.autoWriteup === true,
+      }
+    : undefined
   return { exists: project.exists, form, kickoff }
 }
 
@@ -111,6 +119,7 @@ export async function saveSetup(directory: string, secrets: string, form: SetupF
   const url = form.url.trim()
   const flagFormat = form.flagFormat.trim()
   const token = form.token.trim()
+  const skill = form.skill.trim()
   if (url && !setupUrlValid(url)) throw new SetupError("Masukkan URL lomba HTTP atau HTTPS tanpa kredensial.")
 
   await Flock.withLock(path.join(directory, "farcyse.json"), async () => {
@@ -118,7 +127,12 @@ export async function saveSetup(directory: string, secrets: string, form: SetupF
     const config = project.config
     let text = project.text
     const edit = (keys: string[], value: unknown) => {
-      text = applyEdits(text, modify(text, keys, value, { formattingOptions: { insertSpaces: true, tabSize: 2 } }))
+      text = applyEdits(
+        text,
+        modify(text, keys, value, {
+          formattingOptions: { insertSpaces: true, tabSize: 2 },
+        }),
+      )
     }
 
     if (url || isRecord(config.platform)) {
@@ -163,32 +177,111 @@ export async function saveSetup(directory: string, secrets: string, form: SetupF
       await mkdir(secrets, { recursive: true, mode: 0o700 })
       await writeAtomic(secret, token + "\n")
     }
+    if (skill) edit(["custom_skills"], [await customSkill(directory, skill)])
     if (text !== project.text || !project.exists) await writeAtomic(project.file, text)
   })
 }
 
 export async function saveKickoff(directory: string, options: KickoffOptions) {
-  if (!options.localReadiness && !options.publicRules) throw new SetupError("Pilih setidaknya satu langkah kickoff.")
+  if (!Object.values(options).some(Boolean)) throw new SetupError("Pilih setidaknya satu langkah kickoff.")
   const { config } = await readSetupProject(directory)
   const url = isRecord(config.platform) ? config.platform.base_url : undefined
   const state = path.join(directory, ".farcyse")
   await mkdir(state, { recursive: true })
   await writeAtomic(path.join(state, "kickoff.json"), JSON.stringify(options, null, 2) + "\n")
+  const skill = skillInstruction(config)
   return [
     "Kickoff FarCyse",
     ...(options.localReadiness
       ? [
-          "- Ringkas kesiapan lokal dan tools yang belum tersedia dari .farcyse/doctor-report.json. Jika laporan belum ada, minta saya menjalankan Doctor.",
+          "- Ringkas kesiapan lokal dan tools yang belum tersedia dari .farcyse/doctor-report.json, cek gap tools, lalu siapkan helper script lokal. Jika laporan belum ada, minta saya menjalankan Doctor.",
         ]
       : []),
     ...(options.publicRules
       ? [
           typeof url === "string" && setupUrlValid(url)
-            ? `- Rangkum aturan dan jadwal publik dari halaman resmi lomba di ${JSON.stringify(url)}.`
-            : "- Tanyakan URL lomba atau halaman aturan resminya. Rangkum aturan dan jadwal publik yang tersedia.",
+            ? `- Buka ${JSON.stringify(url)} lewat Playwright MCP, baca aturan dan format platform, lalu cek apakah kontes sudah live.`
+            : "- Tanyakan URL lomba atau halaman aturan resminya, buka lewat Playwright MCP, lalu baca aturan, format platform, dan status live.",
         ]
       : []),
+    ...(options.autoWatch
+      ? [
+          "- Auto-Watch dua fase. Fase 1 sebelum live: pantau ringan halaman atau endpoint lomba tiap 30 detik sampai soal pertama terbuka. Fase 2 setelah live: perlambat interval ke tiap 3-5 menit, bandingkan daftar challenge dengan .farcyse/artifacts/sync-manifest.json, lalu jika ada soal atau gelombang baru otomatis jalankan /sync, unduh artefak baru, dan laporkan untuk triage.",
+        ]
+      : []),
+    ...(options.autoSync ? ["- Jalankan /sync begitu lomba live dan petakan soal quick-win untuk triage."] : []),
+    options.autoSubmit
+      ? "- Sub-agent submitter boleh langsung mengirim flag yang sudah terverifikasi."
+      : "- Jangan submit otomatis: minta konfirmasi saya sebelum mengirim flag.",
+    ...(options.autoWriteup ? ["- Setiap ada flag accepted, delegasikan /writeup."] : []),
+    ...(skill ? [skill] : []),
   ].join("\n")
+}
+
+function customSkills(config: Record<string, unknown>) {
+  return Array.isArray(config.custom_skills) ? config.custom_skills.filter(isRecord) : []
+}
+
+function skillInstruction(config: Record<string, unknown>) {
+  const [skill] = customSkills(config)
+  if (!skill) return
+  if (typeof skill.path === "string") return `- Baca dan terapkan Skill Pribadi di ${skill.path} sebelum mulai.`
+  if (typeof skill.instructions === "string") return `- Terapkan Skill Pribadi (catatan): ${skill.instructions}`
+}
+
+async function customSkill(directory: string, input: string) {
+  const source = await resolveSkill(directory, input)
+  if (!source) return { name: "catatan-pribadi", source: input, instructions: input }
+  const name = await installSkill(directory, source)
+  return { name, source: input, path: `.farcyse/skills/${name}/SKILL.md` }
+}
+
+async function resolveSkill(directory: string, input: string) {
+  const value = input.replace(/^"(.*)"$/u, "$1")
+  const resolved = path.resolve(directory, value)
+  const info = await stat(resolved).catch(() => undefined)
+  if (!info) return
+  if (info.isFile() && path.extname(resolved).toLowerCase() === ".md") return { kind: "file" as const, path: resolved }
+  if (info.isDirectory() && existsSync(path.join(resolved, "SKILL.md")))
+    return { kind: "directory" as const, path: resolved }
+}
+
+async function installSkill(directory: string, source: { kind: "file" | "directory"; path: string }) {
+  const root = path.join(directory, ".farcyse", "skills")
+  const inside = path.relative(root, source.path)
+  if (source.kind === "directory" && inside && !inside.startsWith("..") && !path.isAbsolute(inside))
+    return inside.split(path.sep)[0]!
+  const base = slug(
+    source.kind === "directory" ? path.basename(source.path) : path.basename(source.path, path.extname(source.path)),
+  )
+  const name = await freeSkillName(root, base)
+  if (source.kind === "directory") {
+    await cp(source.path, path.join(root, name), { recursive: true })
+    return name
+  }
+  await mkdir(path.join(root, name), { recursive: true })
+  await copyFile(source.path, path.join(root, name, "SKILL.md"))
+  return name
+}
+
+async function freeSkillName(root: string, base: string) {
+  const name = base || "custom-skill"
+  const taken = (candidate: string) => existsSync(path.join(root, candidate))
+  if (!taken(name)) return name
+  const prefixed = `${name}-custom`
+  if (!taken(prefixed)) return prefixed
+  for (let index = 2; ; index++) {
+    const candidate = `${prefixed}-${index}`
+    if (!taken(candidate)) return candidate
+  }
+}
+
+function slug(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 60)
 }
 
 async function writeAtomic(file: string, text: string) {

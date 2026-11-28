@@ -32,8 +32,7 @@ export default {
   "action.reload": "Yangilash uchun qayta yuklash",
   "action.reloading": "Qayta yuklanmoqda…",
   "web.ready.title": "Yangilanish tayyor",
-  "web.ready.message":
-    "OpenCode’ning yangi versiyasi tayyor. Uni barcha ochiq oynalarda ishlatish uchun qayta yuklang.",
+  "web.ready.message": "FarCyse’ning yangi versiyasi tayyor. Uni barcha ochiq oynalarda ishlatish uchun qayta yuklang.",
   "web.reload": "Qayta yuklash",
   "web.reset.title": "Serverdan qayta yuklash",
   "web.reset.description": "Ilovaning saqlangan nusxasini tozalash va serverning joriy versiyasini yuklash",

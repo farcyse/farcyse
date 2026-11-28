@@ -1145,7 +1145,7 @@ function App(props: { setup?: SetupWizard }) {
         ? [
             {
               name: "opencode.update",
-              title: "Update OpenCode",
+              title: "Update FarCyse",
               slash: { name: "update" },
               run: () => updater.open?.("manual"),
               category: "System",

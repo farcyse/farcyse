@@ -32,7 +32,7 @@ export default {
   "action.reload": "Güncellemek için yeniden yükle",
   "action.reloading": "Yeniden yükleniyor…",
   "web.ready.title": "Güncelleme hazır",
-  "web.ready.message": "OpenCode'un yeni bir sürümü hazır. Tüm açık pencerelerde kullanmak için yeniden yükleyin.",
+  "web.ready.message": "FarCyse'un yeni bir sürümü hazır. Tüm açık pencerelerde kullanmak için yeniden yükleyin.",
   "web.reload": "Yeniden yükle",
   "web.reset.title": "Sunucudan yeniden yükle",
   "web.reset.description": "Uygulamanın kayıtlı kopyasını temizleyip sunucunun güncel sürümünü yükleyin",

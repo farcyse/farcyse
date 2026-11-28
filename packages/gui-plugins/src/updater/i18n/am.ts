@@ -32,7 +32,7 @@ export default {
   "action.reload": "ለማዘመን ዳግም ጫን",
   "action.reloading": "ዳግም በመጫን ላይ…",
   "web.ready.title": "ዝማኔ ዝግጁ ነው",
-  "web.ready.message": "አዲስ የOpenCode ስሪት ዝግጁ ነው። በሁሉም ክፍት መስኮቶች ለመጠቀም ዳግም ይጫኑ።",
+  "web.ready.message": "አዲስ የFarCyse ስሪት ዝግጁ ነው። በሁሉም ክፍት መስኮቶች ለመጠቀም ዳግም ይጫኑ።",
   "web.reload": "ዳግም ጫን",
   "web.reset.title": "ከአገልጋዩ ዳግም ጫን",
   "web.reset.description": "የተቀመጠውን የመተግበሪያ ቅጂ አጽዳ እና የአገልጋዩን የአሁኑን ስሪት ጫን",

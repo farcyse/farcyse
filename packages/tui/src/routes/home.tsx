@@ -140,13 +140,14 @@ function UpdateNotification(props: { width: number }) {
     <Show when={update.notification()} keyed>
       {(state) => {
         const remote = state.source === "server" && state.remote
+        const npm = state.source === "client" && state.type === "available" && state.npm
         return (
           <Show when={!remote || state.type === "available"}>
             <box
               flexShrink={0}
               flexDirection="row"
               justifyContent="center"
-              width={props.width}
+              width={npm ? "100%" : props.width}
               maxWidth="100%"
               gap={1}
               backgroundColor={hovered() ? theme.background.action.primary.hovered : undefined}
@@ -158,18 +159,35 @@ function UpdateNotification(props: { width: number }) {
                 update.open?.("notification")
               }}
             >
-              <FadeInText fg={theme.text.muted} backdrop={backdrop()}>
-                <Show when={!remote}>
-                  <span style={{ fg: theme.text.action.primary.selected }}>
-                    {state.type === "installed" ? "/exit" : "/update"}
-                  </span>
-                </Show>
-                {remote
-                  ? "remote server update available"
-                  : state.type === "installed"
-                    ? ` restart to use v${state.version}`
-                    : ` to install v${state.version}`}
-              </FadeInText>
+              <Show when={npm}>
+                <box flexDirection="row" flexWrap="wrap" justifyContent="center" columnGap={1} maxWidth="100%">
+                  <FadeInText fg={theme.text.muted} backdrop={backdrop()} wrapMode="word" maxWidth="100%">
+                    {`FarCyse ${state.version} tersedia.`}
+                  </FadeInText>
+                  <FadeInText fg={theme.text.muted} backdrop={backdrop()} wrapMode="word" maxWidth="100%">
+                    {"Jalankan "}
+                    <span style={{ fg: theme.text.action.primary.selected }}>/update</span>
+                    {" atau"}
+                  </FadeInText>
+                  <FadeInText fg={theme.text.muted} backdrop={backdrop()} wrapMode="word" maxWidth="100%">
+                    npm install -g @farcyse/cli@latest
+                  </FadeInText>
+                </box>
+              </Show>
+              <Show when={!npm}>
+                <FadeInText fg={theme.text.muted} backdrop={backdrop()}>
+                  <Show when={!remote}>
+                    <span style={{ fg: theme.text.action.primary.selected }}>
+                      {state.type === "installed" ? "/exit" : "/update"}
+                    </span>
+                  </Show>
+                  {remote
+                    ? "remote server update available"
+                    : state.type === "installed"
+                      ? ` restart to use v${state.version}`
+                      : ` to install v${state.version}`}
+                </FadeInText>
+              </Show>
             </box>
           </Show>
         )

@@ -48,9 +48,7 @@ test("installation progress replaces checking while the update job is still pend
     setState({ type: "installing", version: "2.0.0" })
     await app.waitForFrame(
       (frame) =>
-        frame.includes("Updating OpenCode") &&
-        frame.includes("Installing OpenCode 2.0.0") &&
-        !frame.includes("Checking"),
+        frame.includes("Updating FarCyse") && frame.includes("Installing FarCyse 2.0.0") && !frame.includes("Checking"),
     )
     expect(app.captureCharFrame()).not.toContain("Skip")
     pending.reject(new Error("Update service unavailable"))
@@ -100,6 +98,49 @@ test.each([false, true])("update choices are keyboard-navigable buttons with new
     app.mockInput.pressEnter()
     await app.waitFor(() => ran.length > 0)
     expect(ran).toEqual(["skip"])
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("shows installed and latest npm versions with a manual install command", async () => {
+  await using temporary = await tmpdir()
+  const [state, setState] = createSignal<UpdateState>({
+    type: "npm",
+    installedVersion: "2.6.2",
+    latestVersion: "2.6.10",
+    updateAvailable: true,
+  })
+  const app = await testRender(
+    () => (
+      <TestTuiContexts directory={temporary.path} paths={{ state: temporary.path }}>
+        <ConfigProvider config={createTuiResolvedConfig()}>
+          <ThemeProvider mode="dark" source={emptyThemeSource}>
+            <Keymap.Provider>
+              <ToastProvider>
+                <DialogProvider>
+                  <ModalUpdate state={state} skip={() => {}} install={async () => {}} restart={() => {}} />
+                </DialogProvider>
+              </ToastProvider>
+            </Keymap.Provider>
+          </ThemeProvider>
+        </ConfigProvider>
+      </TestTuiContexts>
+    ),
+    { width: 60, height: 24, kittyKeyboard: true },
+  )
+
+  try {
+    app.renderer.start()
+    await app.waitForFrame((frame) => frame.includes("Latest on npm 2.6.10"))
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("Installed version 2.6.2")
+    expect(frame).toContain("npm install -g @farcyse/cli@latest")
+    expect(frame).toContain("Close")
+
+    setState({ type: "npm", installedVersion: "2.6.2", latestVersion: undefined, updateAvailable: false })
+    await app.waitForFrame((frame) => frame.includes("Latest on npm unavailable"))
+    expect(app.captureCharFrame()).not.toContain("npm install")
   } finally {
     app.renderer.destroy()
   }

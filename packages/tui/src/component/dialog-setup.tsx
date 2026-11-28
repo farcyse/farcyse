@@ -7,6 +7,7 @@ import { useTheme } from "../context/theme"
 import { DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { Spinner } from "./spinner"
 import {
+  kickoffDefaults,
   setupBack,
   setupStart,
   setupTransition,
@@ -18,11 +19,15 @@ import {
 } from "./setup"
 
 const kickoffOptions = [
-  { key: "localReadiness", label: "Rangkum hasil Doctor" },
-  { key: "publicRules", label: "Tinjau aturan publik" },
+  { key: "localReadiness", label: "Prep Internal" },
+  { key: "publicRules", label: "Web Recon" },
+  { key: "autoWatch", label: "Auto-Watch (Start & Gelombang Baru)" },
+  { key: "autoSync", label: "Auto-Sync & Triage" },
+  { key: "autoSubmit", label: "Auto-Submit" },
+  { key: "autoWriteup", label: "Auto-Writeup" },
 ] as const
 
-const fields = ["url", "token", "flagFormat"] as const
+const fields = ["url", "token", "flagFormat", "skill"] as const
 type Field = (typeof fields)[number]
 
 const titles = {
@@ -58,8 +63,15 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
   const [report, setReport] = createSignal<DoctorSummary[]>()
   const [field, setField] = createSignal<Field>("url")
   const [selected, setSelected] = createSignal(0)
-  const [form, setForm] = createStore<SetupForm>({ url: "", token: "", flagFormat: "" })
-  const [kickoff, setKickoff] = createStore<KickoffOptions>({ localReadiness: true, publicRules: true })
+  const [form, setForm] = createStore<SetupForm>({
+    url: "",
+    token: "",
+    flagFormat: "",
+    skill: "",
+  })
+  const [kickoff, setKickoff] = createStore<KickoffOptions>({
+    ...kickoffDefaults,
+  })
   let closed = false
   const [tokenInput, setTokenInput] = createSignal<BoxRenderable>()
   const [tokenCursor, setTokenCursor] = createSignal(0)
@@ -148,7 +160,7 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       case "report":
         return advance("next")
       case "kickoff":
-        if (!kickoff.localReadiness && !kickoff.publicRules) {
+        if (!kickoffOptions.some((option) => kickoff[option.key])) {
           setError("Pilih setidaknya satu langkah kickoff.")
           return
         }
@@ -202,9 +214,28 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
     mode: "modal",
     priority: 2,
     commands: [
-      { bind: "return", title: "Lanjutkan setup", group: "Dialog", run: confirm },
-      { bind: "escape", title: "Lewati langkah setup", group: "Dialog", run: skip },
-      ...(backStep() ? [{ bind: "ctrl+b", title: backAction.title, group: "Dialog", run: back }] : []),
+      {
+        bind: "return",
+        title: "Lanjutkan setup",
+        group: "Dialog",
+        run: confirm,
+      },
+      {
+        bind: "escape",
+        title: "Lewati langkah setup",
+        group: "Dialog",
+        run: skip,
+      },
+      ...(backStep()
+        ? [
+            {
+              bind: "ctrl+b",
+              title: backAction.title,
+              group: "Dialog",
+              run: back,
+            },
+          ]
+        : []),
       {
         bind: "ctrl+c",
         title: "Keluar dari setup",
@@ -215,14 +246,41 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
       },
       ...(!busy() && (step() === "config" || checklist())
         ? [
-            { bind: "down", title: "Baris berikutnya", group: "Dialog", run: () => move(1) },
-            { bind: "up", title: "Baris sebelumnya", group: "Dialog", run: () => move(-1) },
-            { bind: "tab", title: "Baris berikutnya", group: "Dialog", run: () => move(1) },
-            { bind: "shift+tab", title: "Baris sebelumnya", group: "Dialog", run: () => move(-1) },
+            {
+              bind: "down",
+              title: "Baris berikutnya",
+              group: "Dialog",
+              run: () => move(1),
+            },
+            {
+              bind: "up",
+              title: "Baris sebelumnya",
+              group: "Dialog",
+              run: () => move(-1),
+            },
+            {
+              bind: "tab",
+              title: "Baris berikutnya",
+              group: "Dialog",
+              run: () => move(1),
+            },
+            {
+              bind: "shift+tab",
+              title: "Baris sebelumnya",
+              group: "Dialog",
+              run: () => move(-1),
+            },
           ]
         : []),
       ...(!busy() && checklist()
-        ? [{ bind: "space", title: "Ubah pilihan", group: "Dialog", run: () => toggle(selected()) }]
+        ? [
+            {
+              bind: "space",
+              title: "Ubah pilihan",
+              group: "Dialog",
+              run: () => toggle(selected()),
+            },
+          ]
         : []),
     ],
   }))
@@ -231,7 +289,7 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
   const marked = (name: string, focused: boolean) => `${focused ? "›" : " "} ${name}`
   const fieldColor = (focused: boolean) => (focused ? theme.text.formfield.focused : theme.text.formfield.base)
 
-  function fieldInput(key: "url" | "flagFormat", label: string, placeholder: string) {
+  function fieldInput(key: Exclude<Field, "token">, label: string, placeholder: string) {
     return (
       <SetupInput
         label={marked(label, active(key))}
@@ -331,6 +389,7 @@ export function DialogSetup(props: { directory: string; service: SetupWizard; on
                 </text>
               </box>
               {fieldInput("flagFormat", "Format Flag", "CTF{...}")}
+              {fieldInput("skill", "Skill Pribadi", "Path folder/file SKILL.md atau catatan singkat (opsional)")}
             </box>
           </Match>
           <Match when={step() === "doctor"}>

@@ -33,7 +33,7 @@ export default {
   "action.reloading": "Opnieuw laden…",
   "web.ready.title": "Update klaar",
   "web.ready.message":
-    "Er is een nieuwe versie van OpenCode klaar. Laad opnieuw om die in elk open venster te gebruiken.",
+    "Er is een nieuwe versie van FarCyse klaar. Laad opnieuw om die in elk open venster te gebruiken.",
   "web.reload": "Opnieuw laden",
   "web.reset.title": "Opnieuw laden vanaf server",
   "web.reset.description": "Wis de opgeslagen kopie van de app en laad de huidige versie van de server",

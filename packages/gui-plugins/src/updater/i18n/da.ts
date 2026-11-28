@@ -32,7 +32,7 @@ export default {
   "action.reload": "Genindlæs for at opdatere",
   "action.reloading": "Genindlæser…",
   "web.ready.title": "Opdatering klar",
-  "web.ready.message": "En ny version af OpenCode er klar. Genindlæs for at bruge den i alle åbne vinduer.",
+  "web.ready.message": "En ny version af FarCyse er klar. Genindlæs for at bruge den i alle åbne vinduer.",
   "web.reload": "Genindlæs",
   "web.reset.title": "Genindlæs fra server",
   "web.reset.description": "Ryd den gemte kopi af appen, og indlæs serverens aktuelle version",

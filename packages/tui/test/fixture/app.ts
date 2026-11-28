@@ -15,6 +15,7 @@ export async function createAppFixture(
     config?: Config.Info
     args?: TuiInput["args"]
     wizard?: TuiInput["setup"]
+    updater?: TuiInput["updater"]
     fetch?: FetchHandler
     // A renderer whose owner already set up its terminal, such as the simulation renderer.
     setup?: TestRendererSetup
@@ -61,6 +62,7 @@ export async function createAppFixture(
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       args: input.args ?? {},
       setup: input.wizard,
+      updater: input.updater,
       log: () => {},
     }).pipe(
       Effect.provide(

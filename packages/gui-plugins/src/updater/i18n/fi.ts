@@ -33,7 +33,7 @@ export default {
   "action.reloading": "Ladataan uudelleen…",
   "web.ready.title": "Päivitys valmis",
   "web.ready.message":
-    "OpenCoden uusi versio on valmis. Lataa uudelleen käyttääksesi sitä kaikissa avoimissa ikkunoissa.",
+    "FarCysen uusi versio on valmis. Lataa uudelleen käyttääksesi sitä kaikissa avoimissa ikkunoissa.",
   "web.reload": "Lataa uudelleen",
   "web.reset.title": "Lataa palvelimelta uudelleen",
   "web.reset.description": "Tyhjennä sovelluksen tallennettu kopio ja lataa palvelimen nykyinen versio",

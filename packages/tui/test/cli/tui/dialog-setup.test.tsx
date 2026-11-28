@@ -1,6 +1,7 @@
 import { InputRenderable, TextareaRenderable } from "@opentui/core"
 import { expect, test } from "bun:test"
 import {
+  kickoffDefaults,
   setupBack,
   setupStart,
   setupTransition,
@@ -9,7 +10,7 @@ import {
 } from "../../../src/component/setup"
 import { createAppFixture } from "../../fixture/app"
 
-const defaults: SetupForm = { url: "", token: "", flagFormat: "" }
+const defaults: SetupForm = { url: "", token: "", flagFormat: "", skill: "" }
 
 test("setup transitions cover normal flow and each Escape destination", () => {
   expect(setupStart(false)).toBe("init")
@@ -41,7 +42,7 @@ test("startup setup preserves the extension-only form, report, and checklist thr
   let options: KickoffOptions | undefined
   await using app = await createAppFixture({
     width: 54,
-    height: 24,
+    height: 28,
     wizard: {
       startupDirectory: process.cwd(),
       load: async () => ({ exists: false, form: defaults }),
@@ -90,23 +91,25 @@ test("startup setup preserves the extension-only form, report, and checklist thr
   app.mockInput.pressTab()
   await app.waitForFrame((frame) => frame.includes("› Format Flag"))
   await app.mockInput.typeText("CTF{...}")
+  app.mockInput.pressTab()
+  await app.waitForFrame((frame) => frame.includes("› Skill Pribadi"))
+  await app.mockInput.typeText("fokus web")
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
   expect(saved).toMatchObject({
     url: "https://contest.example/",
     token: "xfixture-secret",
     flagFormat: "CTF{...}",
+    skill: "fokus web",
   })
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("WARN") && frame.includes("2/3 lolos"))
   expect(calls).toEqual(["init", "save", "doctor"])
   app.mockInput.pressEnter()
-  await app.waitForFrame(
-    (frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("[x] Tinjau aturan publik"),
-  )
+  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("[x] Web Recon"))
   app.mockInput.pressArrow("down")
   app.mockInput.pressKey(" ")
-  const kickoff = await app.waitForFrame((frame) => frame.includes("[ ] Tinjau aturan publik"))
+  const kickoff = await app.waitForFrame((frame) => frame.includes("[ ] Web Recon"))
   const lines = kickoff.split("\n")
   const row = lines.findIndex((line) => line.includes("Kembali Ctrl+B"))
   expect(row).toBeGreaterThanOrEqual(0)
@@ -114,7 +117,11 @@ test("startup setup preserves the extension-only form, report, and checklist thr
   await app.waitForFrame((frame) => frame.includes("Hasil Doctor") && frame.includes("2/3 lolos"))
   app.mockInput.pressKey("b", { ctrl: true })
   const previous = await app.waitForFrame(
-    (frame) => frame.includes("https://contest.example/") && frame.includes("CTF{...}") && frame.includes("••••"),
+    (frame) =>
+      frame.includes("https://contest.example/") &&
+      frame.includes("CTF{...}") &&
+      frame.includes("fokus web") &&
+      frame.includes("••••"),
   )
   expect(previous).not.toContain("fixture-secre")
   await app.waitFor(() => app.renderer.currentFocusedEditor instanceof InputRenderable)
@@ -125,18 +132,69 @@ test("startup setup preserves the extension-only form, report, and checklist thr
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
   expect(calls).toEqual(["init", "save", "doctor", "save"])
-  expect(saved).toEqual({ url: "https://contest.example/", token: "xfixture-secret", flagFormat: "CTF{...}" })
+  expect(saved).toEqual({
+    url: "https://contest.example/",
+    token: "xfixture-secret",
+    flagFormat: "CTF{...}",
+    skill: "fokus web",
+  })
   app.mockInput.pressEscape()
-  await app.waitForFrame(
-    (frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("[ ] Tinjau aturan publik"),
-  )
+  await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("[ ] Web Recon"))
   app.mockInput.pressKey("b", { ctrl: true })
   await app.waitForFrame((frame) => frame.includes("Hasil Doctor") && frame.includes("2/3 lolos"))
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => frame.includes("4/4  Mode Kickoff Agen"))
   app.mockInput.pressEnter()
   await app.waitFor(() => app.renderer.currentFocusedEditor?.plainText === draft)
-  expect(options).toEqual({ localReadiness: true, publicRules: false })
+  expect(options).toEqual({ ...kickoffDefaults, publicRules: false })
+})
+
+test("the kickoff checklist exposes six options and stores the toggled wave watch flags", async () => {
+  let options: KickoffOptions | undefined
+  await using app = await createAppFixture({
+    width: 72,
+    height: 30,
+    wizard: {
+      startupDirectory: process.cwd(),
+      load: async () => ({ exists: true, form: defaults }),
+      initialize: async () => {},
+      save: async () => {},
+      doctor: async () => [],
+      kickoff: async (_, selection) => {
+        options = selection
+        return "Kickoff FarCyse"
+      },
+    },
+  })
+  const config = await app.waitForFrame((frame) => frame.includes("2/4") && frame.includes("Skill Pribadi"))
+  expect(config.indexOf("Format Flag")).toBeLessThan(config.indexOf("Skill Pribadi"))
+  expect(config).toContain("SKILL.md")
+  expect(config).toContain("catatan singkat")
+  app.mockInput.pressEnter()
+  await app.waitForFrame((frame) => frame.includes("Jalankan preflight check"))
+  app.mockInput.pressEnter()
+  await app.waitForFrame((frame) => frame.includes("Hasil Doctor"))
+  app.mockInput.pressEnter()
+  const kickoff = await app.waitForFrame(
+    (frame) => frame.includes("4/4  Mode Kickoff Agen") && frame.includes("Auto-Watch"),
+  )
+  for (const label of [
+    "Prep Internal",
+    "Web Recon",
+    "Auto-Watch (Start & Gelombang Baru)",
+    "Auto-Sync & Triage",
+    "Auto-Submit",
+    "Auto-Writeup",
+  ])
+    expect(kickoff).toContain(label)
+  expect(kickoff).toContain("[x] Prep Internal")
+  expect(kickoff).toContain("[ ] Auto-Writeup")
+  for (let index = 0; index < 5; index++) app.mockInput.pressArrow("down")
+  app.mockInput.pressKey(" ")
+  await app.waitForFrame((frame) => frame.includes("[x] Auto-Writeup"))
+  app.mockInput.pressEnter()
+  await app.waitFor(() => options !== undefined)
+  expect(options).toEqual({ ...kickoffDefaults, autoWriteup: true })
 })
 
 test("Escape leaves a fresh folder untouched and /setup starts at config for an existing workspace", async () => {
@@ -146,7 +204,10 @@ test("Escape leaves a fresh folder untouched and /setup starts at config for an 
   await using app = await createAppFixture({
     wizard: {
       startupDirectory: process.cwd(),
-      load: async () => ({ exists: existing, form: { ...defaults, url: "https://saved.example/" } }),
+      load: async () => ({
+        exists: existing,
+        form: { ...defaults, url: "https://saved.example/" },
+      }),
       initialize: async () => {
         initialized = true
       },

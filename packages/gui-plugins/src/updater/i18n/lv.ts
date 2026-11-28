@@ -32,7 +32,7 @@ export default {
   "action.reload": "Pārlādēt, lai atjauninātu",
   "action.reloading": "Pārlādē…",
   "web.ready.title": "Atjauninājums gatavs",
-  "web.ready.message": "Jauna OpenCode versija ir gatava. Pārlādējiet, lai to izmantotu visos atvērtajos logos.",
+  "web.ready.message": "Jauna FarCyse versija ir gatava. Pārlādējiet, lai to izmantotu visos atvērtajos logos.",
   "web.reload": "Pārlādēt",
   "web.reset.title": "Pārlādēt no servera",
   "web.reset.description": "Notīrīt saglabāto lietotnes kopiju un ielādēt servera pašreizējo versiju",

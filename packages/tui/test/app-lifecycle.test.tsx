@@ -15,6 +15,31 @@ import { createAppFixture } from "./fixture/app"
 import { waitForHighlightedFrame } from "./fixture/frame"
 import type { PluginInfo } from "@opencode/client"
 
+test.each([100, 44])("shows the npm update banner at terminal width %s", async (width) => {
+  await using setup = await createAppFixture({
+    width,
+    updater: {
+      remote: false,
+      subscribe(notify) {
+        notify({ type: "available", version: "2.6.10", npm: true })
+        return () => {}
+      },
+      check: async () => ({
+        type: "npm",
+        installedVersion: "2.6.2",
+        latestVersion: "2.6.10",
+        updateAvailable: true,
+      }),
+      apply: async () => {},
+    },
+  })
+
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("@farcyse/cli@latest"))
+  const frame = setup.captureCharFrame().replace(/\s+/g, " ")
+  expect(frame).toContain("FarCyse 2.6.10 tersedia. Jalankan /update atau npm install -g @farcyse/cli@latest")
+})
+
 test.each([100, 44])("Ctrl-O is immediate, dismissible, and prunes cached deletions at width %s", async (width) => {
   await using state = await tmpdir()
   const requested = Promise.withResolvers<void>()

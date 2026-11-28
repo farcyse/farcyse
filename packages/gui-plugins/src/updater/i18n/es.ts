@@ -32,7 +32,7 @@ export default {
   "action.reload": "Recargar para actualizar",
   "action.reloading": "Recargando…",
   "web.ready.title": "Actualización lista",
-  "web.ready.message": "Hay una nueva versión de OpenCode lista. Recarga para usarla en todas las ventanas abiertas.",
+  "web.ready.message": "Hay una nueva versión de FarCyse lista. Recarga para usarla en todas las ventanas abiertas.",
   "web.reload": "Recargar",
   "web.reset.title": "Recargar desde el servidor",
   "web.reset.description": "Borrar la copia guardada de la aplicación y cargar la versión actual del servidor",

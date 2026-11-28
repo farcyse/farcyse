@@ -33,7 +33,7 @@ export default {
   "action.reloading": "Se reîncarcă…",
   "web.ready.title": "Actualizare pregătită",
   "web.ready.message":
-    "O versiune nouă de OpenCode este pregătită. Reîncarcă pentru a o folosi în toate ferestrele deschise.",
+    "O versiune nouă de FarCyse este pregătită. Reîncarcă pentru a o folosi în toate ferestrele deschise.",
   "web.reload": "Reîncarcă",
   "web.reset.title": "Reîncarcă de pe server",
   "web.reset.description": "Șterge copia salvată a aplicației și încarcă versiunea curentă de pe server",

@@ -2,6 +2,7 @@ export type SetupForm = {
   url: string
   token: string
   flagFormat: string
+  skill: string
 }
 
 export type DoctorSummary = {
@@ -10,7 +11,23 @@ export type DoctorSummary = {
   detail: string
 }
 
-export type KickoffOptions = { localReadiness: boolean; publicRules: boolean }
+export type KickoffOptions = {
+  localReadiness: boolean
+  publicRules: boolean
+  autoWatch: boolean
+  autoSync: boolean
+  autoSubmit: boolean
+  autoWriteup: boolean
+}
+
+export const kickoffDefaults: KickoffOptions = {
+  localReadiness: true,
+  publicRules: true,
+  autoWatch: true,
+  autoSync: true,
+  autoSubmit: true,
+  autoWriteup: false,
+}
 
 export const SetupDialogKey = Symbol("setup")
 

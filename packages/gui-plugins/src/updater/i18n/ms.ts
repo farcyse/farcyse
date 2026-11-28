@@ -33,7 +33,7 @@ export default {
   "action.reloading": "Memuat semula…",
   "web.ready.title": "Kemas kini sedia",
   "web.ready.message":
-    "Versi baharu OpenCode sudah sedia. Muat semula untuk menggunakannya dalam setiap tetingkap yang terbuka.",
+    "Versi baharu FarCyse sudah sedia. Muat semula untuk menggunakannya dalam setiap tetingkap yang terbuka.",
   "web.reload": "Muat semula",
   "web.reset.title": "Muat semula daripada pelayan",
   "web.reset.description": "Kosongkan salinan aplikasi yang disimpan dan muatkan versi semasa pelayan",
