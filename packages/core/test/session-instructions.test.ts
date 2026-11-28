@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { createHash } from "node:crypto"
 import fs from "fs/promises"
 import path from "path"
 import { DateTime, Effect, Layer, Schedule, Schema } from "effect"
@@ -409,7 +408,6 @@ describe("FarCyse artifact output", () => {
   it.live("harvests structured and text terminal outputs once and shields the model preview", () =>
     withEnv({ FARCYSE_FLAG_REGEX: undefined, FARCYSE_FLAG_BLACKLIST: '["CTF{blocked}"]' }, () =>
       Effect.gen(function* () {
-        const global = yield* Global.Service
         const location = yield* Location.Service
         const output = yield* ToolOutput.Service
         const hooks = yield* PluginHooks.Service
@@ -443,7 +441,7 @@ describe("FarCyse artifact output", () => {
           expect(result.metadata?.untrustedTargetOutput).toBe("labeled")
           if (name === "shell") expect(result.output.output).toContain("</untrusted_target_output>")
         }
-        const saved = yield* candidates(global.data, artifactDirectory(location), 4)
+        const saved = yield* candidates(artifactDirectory(location), 4)
         expect(saved.map((record) => record.candidate)).toEqual([
           "CTF{bash}",
           "CTF{kali_tmux}",
@@ -458,7 +456,6 @@ describe("FarCyse artifact output", () => {
   it.live("labels artifact pages, keeps workspace instructions out, and records each accepted candidate once", () =>
     withEnv({ FARCYSE_FLAG_REGEX: undefined, FARCYSE_FLAG_BLACKLIST: '["CTF{blocked}"]' }, () =>
       Effect.gen(function* () {
-        const global = yield* Global.Service
         const output = yield* ToolOutput.Service
         const location = yield* Location.Service
         const directory = artifactDirectory(location)
@@ -504,7 +501,7 @@ describe("FarCyse artifact output", () => {
         const linked = yield* snapshot.execute(readCall(sessionID, "call-linked", path.join(link, "other.txt")))
         expect(linked.metadata).toMatchObject({ farcyseArtifactPath: null, untrustedTargetOutput: "pending" })
         yield* snapshot.execute(readCall(sessionID, "call-artifact-repeat", second))
-        const records = yield* candidates(global.data, directory, 2)
+        const records = yield* candidates(directory, 2)
         expect(records).toEqual([
           { candidate: "CTF{one}", source: first },
           { candidate: "CTF{two}", source: second },
@@ -516,7 +513,6 @@ describe("FarCyse artifact output", () => {
   it.live("keeps the read responsive and the report queue usable after a slow pattern", () =>
     withEnv({ FARCYSE_FLAG_REGEX: String.raw`(a+)+$|CTF\{[^}]+\}`, FARCYSE_FLAG_BLACKLIST: "[]" }, () =>
       Effect.gen(function* () {
-        const global = yield* Global.Service
         const location = yield* Location.Service
         const directory = artifactDirectory(location)
         const slow = path.join(directory, "slow.txt")
@@ -535,14 +531,13 @@ describe("FarCyse artifact output", () => {
         const first = yield* snapshot.execute(readCall(sessionID, "call-slow", slow))
         expect(first.metadata?.untrustedTargetOutput).toBe("pending")
         yield* snapshot.execute(readCall(sessionID, "call-next", next))
-        expect(yield* candidates(global.data, directory, 1)).toEqual([{ candidate: "CTF{next}", source: next }])
+        expect(yield* candidates(directory, 1)).toEqual([{ candidate: "CTF{next}", source: next }])
       }),
     ),
   )
 
   it.live("uses a custom flag pattern and leaves labeling active when configuration is invalid", () =>
     Effect.gen(function* () {
-      const global = yield* Global.Service
       const location = yield* Location.Service
       const directory = artifactDirectory(location)
       const file = path.join(directory, "flags.txt")
@@ -569,7 +564,7 @@ describe("FarCyse artifact output", () => {
       expect(invalid.metadata?.untrustedTargetOutput).toBe("labeled")
       expect(
         yield* Effect.promise(() =>
-          fs.access(reportPath(global.data, directory)).then(
+          fs.access(ledgerPath(directory)).then(
             () => true,
             () => false,
           ),
@@ -584,23 +579,25 @@ describe("FarCyse artifact output", () => {
           const snapshot = yield* registry.snapshot()
           const result = yield* snapshot.execute(readCall(sessionID, "call-custom-regex", file))
           expect(result.metadata?.untrustedTargetOutput).toBe("pending")
-          expect(yield* candidates(global.data, directory, 1)).toEqual([{ candidate: "TEAM[accepted]", source: file }])
+          expect(yield* candidates(directory, 1)).toEqual([{ candidate: "TEAM[accepted]", source: file }])
         }).pipe(Effect.scoped),
       )
     }),
   )
 })
 
-const reportPath = (data: string, directory: string) =>
-  path.join(data, "flag-candidates", createHash("sha256").update(directory).digest("hex"))
+const ledgerPath = (directory: string) => path.join(path.dirname(directory), "flags.jsonl")
 
-const candidates = (data: string, directory: string, count: number) =>
+const candidates = (directory: string, count: number) =>
   Effect.tryPromise(async () => {
-    const target = reportPath(data, directory)
-    const files = (await fs.readdir(target)).filter((file) => file.endsWith(".json"))
-    if (files.length < count) throw new Error("Waiting for the flag reports")
-    const records = await Promise.all(
-      files.map(async (file) => JSON.parse(await fs.readFile(path.join(target, file), "utf8"))),
-    )
-    return records.sort((left, right) => left.candidate.localeCompare(right.candidate))
+    const rows = (await fs.readFile(ledgerPath(directory), "utf8"))
+      .trimEnd()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    const matches = rows.filter((row) => row.status === "candidate")
+    if (matches.length < count) throw new Error("Waiting for the flag records")
+    return matches
+      .map((row) => ({ candidate: row.flag, source: row.evidence_path }))
+      .sort((left, right) => left.candidate.localeCompare(right.candidate))
   }).pipe(Effect.retry(Schedule.spaced("25 millis")), Effect.timeout("8 seconds"))

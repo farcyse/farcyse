@@ -11,7 +11,7 @@ npm install -g @farcyse/cli
 farcyse --version
 ```
 
-Di direktori proyek, jalankan `farcyse init` untuk menyalin konfigurasi tim, file Docker Kali, skrip sinkronisasi CTFd, dan lima SOP CTF ke `.farcyse/skills/`. FarCyse membaca SOP dari `SKILL.md` di setiap subdirektori skill. Perintah ini juga membuat `.farcyse/inbox` dan `.farcyse/artifacts`. Jalankan lagi untuk melengkapi file yang hilang. Gunakan `farcyse init --force` jika ingin mengganti seluruh file template dengan versi dari CLI yang terpasang.
+Di direktori proyek, jalankan `farcyse init` untuk menyalin konfigurasi tim, file Docker Kali, skrip sinkronisasi CTFd, dan enam SOP CTF ke `.farcyse/skills/`. FarCyse membaca SOP dari `SKILL.md` di setiap subdirektori skill. Perintah ini juga membuat `.farcyse/inbox` dan `.farcyse/artifacts`. Jalankan lagi untuk melengkapi file yang hilang. Gunakan `farcyse init --force` jika ingin mengganti seluruh file template dengan versi dari CLI yang terpasang.
 
 Untuk memperbarui ke rilis terbaru, jalankan:
 
@@ -25,7 +25,7 @@ Untuk pindah dari paket Bun lama bernama `farcyse`, jalankan `farcyse uninstall`
 
 ## Untuk maintainer
 
-1. Perbarui `version` pada manifest sumber untuk rilis baru. Jalankan `bun run pack:private` dari root clone. Target default adalah `windows-x64`, `darwin-arm64`, dan `darwin-x64`. Gunakan `--targets=windows-x64,darwin-arm64` untuk memilih beberapa target atau `--host` untuk memilih target mesin build.
+1. Perbarui `version` pada manifest sumber untuk rilis baru. Jalankan `bun run pack:private` dari root clone. Target default adalah `windows-x64`, `linux-x64`, `darwin-arm64`, dan `darwin-x64`. Gunakan `--targets=windows-x64,darwin-arm64` untuk memilih beberapa target atau `--host` untuk memilih target mesin build.
 2. Folder paket berada di `dist/npm-public/farcyse-<versi>/`. Tarball berada di `dist/npm-public/tarballs/farcyse-<versi>/`. Jalankan smoke test dari platform yang akan dirilis.
 
    ```sh
@@ -40,10 +40,11 @@ Untuk pindah dari paket Bun lama bernama `farcyse`, jalankan `farcyse uninstall`
    npm whoami --registry=https://registry.npmjs.org/
    ```
 
-4. Publikasikan tarball platform terlebih dahulu, lalu tarball `@farcyse/cli` setelah semua biner versi yang sama tersedia. Keempat manifest memakai `publishConfig.registry` di npmjs.com dan `publishConfig.access` bernilai `public`. Contoh untuk versi 2.4.2, dari direktori tarball:
+4. Publikasikan tarball platform terlebih dahulu, lalu tarball `@farcyse/cli` setelah semua biner versi yang sama tersedia. Kelima manifest memakai `publishConfig.registry` di npmjs.com dan `publishConfig.access` bernilai `public`. Contoh untuk versi 2.4.2, dari direktori tarball:
 
    ```sh
    npm publish ./farcyse-cli-windows-x64-2.4.2.tgz --access public
+   npm publish ./farcyse-cli-linux-x64-2.4.2.tgz --access public
    npm publish ./farcyse-cli-darwin-arm64-2.4.2.tgz --access public
    npm publish ./farcyse-cli-darwin-x64-2.4.2.tgz --access public
    npm publish ./farcyse-cli-2.4.2.tgz --access public

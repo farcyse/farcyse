@@ -91,6 +91,8 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
     prompt: Flag.String("prompt").pipe(Flag.withDescription("Prompt to use"), Flag.optional),
   },
   commands: [
+    Spec.make("doctor", { description: "Check the local and WSL toolchains" }),
+    Spec.make("status", { description: "Summarize the local challenge ledger and artifacts" }),
     Spec.make("init", {
       description: "Create a FarCyse project in the current directory",
       params: {

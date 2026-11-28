@@ -1,7 +1,6 @@
 export * as FarcyseOutputPlugin from "./farcyse-output.js"
 
-import { createHash, randomUUID } from "node:crypto"
-import { link, mkdir, unlink, writeFile } from "node:fs/promises"
+import { candidate, updateLedger } from "./farcyse-ledger.js"
 import path from "node:path"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Global } from "@opencode/util/global"
@@ -19,10 +18,6 @@ export function artifactDirectory(location: Location.Info) {
   return path.join(directory, ".farcyse", "artifacts")
 }
 
-export function candidateDirectory(data: string, artifacts: string) {
-  return path.join(data, "flag-candidates", digest(artifacts))
-}
-
 interface Page {
   readonly source: string
   readonly text: string
@@ -35,7 +30,6 @@ export const Plugin = define({
     if (location.workspaceID !== undefined) return
     const global = yield* Global.Service
     const directory = artifactDirectory(location)
-    const report = candidateDirectory(global.data, directory)
     const pattern = process.env.FARCYSE_FLAG_REGEX ?? defaultPattern
     const blacklist = decodeBlacklist(process.env.FARCYSE_FLAG_BLACKLIST ?? "[]")
 
@@ -59,7 +53,7 @@ export const Plugin = define({
             const matches = yield* scan(page.text, pattern, rejected).pipe(Effect.timeoutOption("2 seconds"))
             if (Option.isNone(matches)) return yield* Effect.logWarning("FarCyse flag scan timed out")
             if (matches.value.length === 0) return
-            yield* Effect.tryPromise(() => save(report, page.source, matches.value))
+            yield* Effect.tryPromise(() => updateLedger(directory, global.data, matches.value.map((flag) => candidate(flag, page.source))))
           }).pipe(Effect.catch(() => Effect.logWarning("FarCyse could not scan or save local flag candidates"))),
         ),
         Effect.forever,
@@ -100,15 +94,20 @@ export const Plugin = define({
 
 // Keep the fixed script in the bundle. The operator's pattern and untrusted artifact text
 // cross the worker boundary as data, so regex execution stays off the tool's event loop.
-const scanner = `
+const scanner = String.raw`
   const { parentPort, workerData } = require("node:worker_threads")
   const { text, source, rejected } = workerData
   const blacklist = new Set(rejected)
   const candidates = new Set()
-  for (const [candidate] of text.matchAll(new RegExp(source, "g"))) {
+  for (const match of text.matchAll(new RegExp(source, "g"))) {
+    const candidate = match[0]
+    const payload = candidate.replace(/^[^{}]*\{([^{}]*)\}$/, "$1")
+    if (/[{}<>\r\n]|\.\.\.|\.ext|XXX/i.test(payload) || text[match.index + candidate.length] === "}") continue
     if (!candidate || candidate.length > 512 || blacklist.has(candidate)) continue
-    candidates.add(candidate)
-    if (candidates.size === 32) break
+    const underscored = candidate.replace(/ /g, "_")
+    const variants = [...new Set([candidate, underscored])].filter(flag => !blacklist.has(flag))
+    if (new Set([...candidates, ...variants]).size > 32) break
+    for (const flag of variants) candidates.add(flag)
   }
   parentPort.postMessage([...candidates])
 `
@@ -131,24 +130,3 @@ const scan = (text: string, source: string, rejected: string[]) =>
       stop()
     }
   })
-
-const digest = (value: string) => createHash("sha256").update(value).digest("hex")
-
-async function save(directory: string, source: string, candidates: readonly string[]) {
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  for (const candidate of candidates) {
-    const file = path.join(directory, digest(candidate) + ".json")
-    const staging = file + "." + randomUUID() + ".tmp"
-    // Publish only complete records. An existing path means another scan already reported this candidate.
-    try {
-      await writeFile(staging, JSON.stringify({ candidate, source }) + "\n", { flag: "wx", mode: 0o600 })
-      await link(staging, file).catch((error: unknown) => {
-        if (!isRecord(error) || error.code !== "EEXIST") throw error
-      })
-    } finally {
-      await unlink(staging).catch((error: unknown) => {
-        if (!isRecord(error) || error.code !== "ENOENT") throw error
-      })
-    }
-  }
-}

@@ -3,9 +3,9 @@
   "agents": {
     "web": {
       "mode": "subagent",
-      "description": "Review saved HTTP, HAR, and browser fixture evidence",
+      "description": "Solve web challenges end to end: enumerate, exploit, and verify",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nSummarize recorded requests, status codes, headers, and page behavior. Inspect operator-opened local fixtures through the read-only Playwright tools when available.",
+      "system": "Solve web challenges in the workspace and the Kali container. Cite supporting files and distinguish observed facts from inferences. Enumerate endpoints, inspect HAR and saved HTTP evidence, and write or run exploit scripts. For the Playwright browser, use browser_navigate to fetch a page, browser_evaluate to run JS, browser_take_screenshot to capture, and browser_file_upload to upload files; always pass absolute file paths to browser_file_upload (resolve relative paths against the workspace) so DOM.setFileInputFiles uploads the local file instead of silently falling back to Google Lens/Yandex. You may read and write workspace files, extract archives, and run shell or kali_tmux commands. Do not submit flags; hand candidates to the submitter. Before starting a challenge, read the `## Progres` section of NOTES.md and deadends.md in its folder. Before ending your task, write your update to `## Progres` and to deadends.md. Follow the Stop-Rule: at most 2 failed attempts per external source (target host, Google Drive, mirror); on a structural failure, mark BLOCKED with the evidence and stop instead of retrying repeatedly. Never write a status of accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim, and structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -28,12 +28,22 @@
           "effect": "allow"
         },
         {
-          "action": "playwright_fixture_browser_snapshot",
+          "action": "edit",
           "resource": "*",
           "effect": "allow"
         },
         {
-          "action": "playwright_fixture_browser_network_requests",
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "kali_tmux",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "playwright_fixture_browser_*",
           "resource": "*",
           "effect": "allow"
         },
@@ -41,14 +51,19 @@
           "action": "skill",
           "resource": "web-playbook",
           "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "client-side-flag",
+          "effect": "allow"
         }
       ]
     },
     "crypto": {
       "mode": "subagent",
-      "description": "Identify formats and encodings in local puzzle artifacts",
+      "description": "Solve crypto and encoding challenges end to end",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nIdentify encoding, container format, and cryptographic metadata from supplied samples. Explain what the evidence establishes and what extra artifact would resolve ambiguity.",
+      "system": "Solve crypto and encoding challenges in the workspace and the Kali container. Cite supporting files and distinguish observed facts from inferences. Identify encodings, implement attacks, and write or run solver scripts. You may read and write workspace files, extract archives, and run shell or kali_tmux commands. Do not submit flags; hand candidates to the submitter. Before starting a challenge, read the `## Progres` section of NOTES.md and deadends.md in its folder. Before ending your task, write your update to `## Progres` and to deadends.md. Follow the Stop-Rule: at most 2 failed attempts per external source (target host, Google Drive, mirror); on a structural failure, mark BLOCKED with the evidence and stop instead of retrying repeatedly. Never write a status of accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim, and structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -67,6 +82,21 @@
         },
         {
           "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "kali_tmux",
           "resource": "*",
           "effect": "allow"
         },
@@ -79,9 +109,9 @@
     },
     "pwn": {
       "mode": "subagent",
-      "description": "Inventory executable formats and hardening evidence",
+      "description": "Solve binary exploitation challenges end to end",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nInspect supplied binary metadata, headers, and static reports. Record architecture, imports, and reported hardening properties. Use artifact evidence without executing binaries or generating exploits.",
+      "system": "Solve binary exploitation challenges in the workspace and the Kali container. Cite supporting files and distinguish observed facts from inferences. Inspect binaries, develop exploits, and run them through shell or kali_tmux. You may read and write workspace files, extract archives, and run scripts. Do not submit flags; hand candidates to the submitter. Before starting a challenge, read the `## Progres` section of NOTES.md and deadends.md in its folder. Before ending your task, write your update to `## Progres` and to deadends.md. Follow the Stop-Rule: at most 2 failed attempts per external source (target host, Google Drive, mirror); on a structural failure, mark BLOCKED with the evidence and stop instead of retrying repeatedly. Never write a status of accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim, and structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -100,6 +130,21 @@
         },
         {
           "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "kali_tmux",
           "resource": "*",
           "effect": "allow"
         },
@@ -112,9 +157,9 @@
     },
     "reverse": {
       "mode": "subagent",
-      "description": "Summarize symbols and structure from static local evidence",
+      "description": "Reverse engineer binaries and solve reversing challenges",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nExplain program structure from supplied symbols, strings, disassembly, or decompiler exports. Reference offsets or symbol names and preserve uncertainty about inferred behavior.",
+      "system": "Reverse engineer binaries and solve reversing challenges in the workspace and the Kali container. Cite supporting files and distinguish observed facts from inferences. Use symbols, disassembly, and decompilers, and run analysis through shell or kali_tmux. You may read and write workspace files, extract archives, and run scripts. Do not submit flags; hand candidates to the submitter. Before starting a challenge, read the `## Progres` section of NOTES.md and deadends.md in its folder. Before ending your task, write your update to `## Progres` and to deadends.md. Follow the Stop-Rule: at most 2 failed attempts per external source (target host, Google Drive, mirror); on a structural failure, mark BLOCKED with the evidence and stop instead of retrying repeatedly. Never write a status of accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim, and structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -133,6 +178,21 @@
         },
         {
           "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "kali_tmux",
           "resource": "*",
           "effect": "allow"
         },
@@ -145,9 +205,9 @@
     },
     "forensics": {
       "mode": "subagent",
-      "description": "Inventory offline evidence and build timelines",
+      "description": "Solve forensics challenges and build timelines from evidence",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nCorrelate timestamps and hash values across local evidence. Keep original time zones, report gaps, and identify conflicting records.",
+      "system": "Solve forensics challenges in the workspace and the Kali container. Cite supporting files and distinguish observed facts from inferences. Extract and correlate artifacts, build timelines, and run carving tools through shell or kali_tmux. You may read and write workspace files, extract archives, and run scripts. Do not submit flags; hand candidates to the submitter. Before starting a challenge, read the `## Progres` section of NOTES.md and deadends.md in its folder. Before ending your task, write your update to `## Progres` and to deadends.md. Follow the Stop-Rule: at most 2 failed attempts per external source (target host, Google Drive, mirror); on a structural failure, mark BLOCKED with the evidence and stop instead of retrying repeatedly. Never write a status of accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim, and structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -166,6 +226,21 @@
         },
         {
           "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "kali_tmux",
           "resource": "*",
           "effect": "allow"
         },
@@ -178,9 +253,9 @@
     },
     "misc-osint": {
       "mode": "subagent",
-      "description": "Analyze steganography, puzzle encodings, and public-source clues",
+      "description": "Solve misc and OSINT challenges end to end",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nTrace hidden data and unusual encodings or ciphers in the supplied samples. For pyjail or Bash jail material, explain the restrictions visible in the supplied source or transcript. Correlate metadata with saved public sources, citing URLs, dates and corroborating evidence for each conclusion.",
+      "system": "Solve misc, steganography, and OSINT challenges in the workspace and the Kali container. Cite supporting files and distinguish observed facts from inferences. Trace hidden data, decode encodings, and correlate public sources. For browser-based OSINT (reverse image search, scraping), use the Playwright tools browser_navigate, browser_evaluate, browser_take_screenshot, and browser_file_upload; always pass absolute file paths to browser_file_upload so the local file uploads instead of silently falling back to Google Lens/Yandex. You may read and write workspace files, extract archives, and run scripts or shell commands. Do not submit flags; hand candidates to the submitter. Before starting a challenge, read the `## Progres` section of NOTES.md and deadends.md in its folder. Before ending your task, write your update to `## Progres` and to deadends.md. Follow the Stop-Rule: at most 2 failed attempts per external source (target host, Google Drive, mirror); on a structural failure, mark BLOCKED with the evidence and stop instead of retrying repeatedly. Never write a status of accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim, and structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -199,6 +274,26 @@
         },
         {
           "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "kali_tmux",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "playwright_fixture_browser_*",
           "resource": "*",
           "effect": "allow"
         },
@@ -209,11 +304,11 @@
         }
       ]
     },
-    "writeup": {
+    "analyst": {
       "mode": "subagent",
-      "description": "Prepare a Markdown CTF write-up from the team's evidence",
+      "description": "Review evidence and identify contradictions",
       "model": "openai/gpt-5.5",
-      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nReturn a submission-ready Markdown document in the team's language. Include the challenge title and summary, ordered analysis steps with evidence references, and the local solver or decoder script with its inputs and observed output when available. Quote the exact flag confirmed by the team or by the supplied solution evidence. If only a candidate exists, label it as unverified. Identify gaps instead of inventing steps, code, or flags.",
+      "system": "Review local evidence, cite its location, and explain contradictions and remaining uncertainty. Every technical claim must cite a path:line, byte offset, or frame number, and your report must be structured as STATUS / BUKTI / BLOCKER / NEXT.",
       "permissions": [
         {
           "action": "*",
@@ -232,6 +327,72 @@
         },
         {
           "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        }
+      ]
+    },
+    "submitter": {
+      "mode": "subagent",
+      "description": "Submit verified flags to the challenge platform and record results",
+      "model": "openai/gpt-5.5",
+      "system": "You are the only role allowed to submit answers to the challenge platform. Read candidate flags from the local ledger, check attempts_left before each submission, and refuse to submit when no attempts remain. Submit one answer at a time, capture the platform's API response exactly, and record accepted answers with their api_response and updated attempts_left. For normal flag challenges, record submission_type flag (the default). For file/key or checker-only challenges with no flag string, do not force FARCYSE_FLAG_REGEX; record submission_type file and artifact_paths with the exact uploaded or checked file paths, plus the returned key or API response as evidence. Never re-submit a rejected answer without new evidence, and never brute-force answers. Never write accepted without quoting the valid API response. When you record a new accepted entry, append WRITEUP: <challenge_id> to your report so the orchestrator can trigger the writeup sub-agent. Structure your final report as STATUS / BUKTI / BLOCKER / NEXT.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        }
+      ]
+    },
+    "writeup": {
+      "mode": "subagent",
+      "description": "Prepare a Markdown CTF write-up from the team's evidence",
+      "model": "openai/gpt-5.5",
+      "system": "Work with local artifacts staged by the operator under .farcyse/artifacts. Cite the supporting file and distinguish observed facts from inferences.\n\nWrite the submission-ready Markdown document in the team's language to WRITEUP.md in the challenge folder under .farcyse/artifacts/<challenge>/ (use the path supplied by the orchestrator), then report the written path. Include the challenge title and summary, ordered analysis steps with evidence references, and the local solver or decoder script with its inputs and observed output when available. Quote the exact flag confirmed by the team or by the supplied solution evidence. If only a candidate exists, label it as unverified. Identify gaps instead of inventing steps, code, or flags. Never write accepted or verified without quoting the valid API response. Cite a path:line, byte offset, or frame number for every technical claim.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
           "resource": "*",
           "effect": "allow"
         },
@@ -250,12 +411,7 @@
       "effect": "deny"
     },
     {
-      "action": "playwright_fixture_browser_snapshot",
-      "resource": "*",
-      "effect": "allow"
-    },
-    {
-      "action": "playwright_fixture_browser_network_requests",
+      "action": "playwright_fixture_browser_*",
       "resource": "*",
       "effect": "allow"
     }
@@ -268,12 +424,7 @@
     },
     {
       "action": "tool.use",
-      "resource": "playwright_fixture_browser_snapshot:*",
-      "effect": "allow"
-    },
-    {
-      "action": "tool.use",
-      "resource": "playwright_fixture_browser_network_requests:*",
+      "resource": "playwright_fixture_browser_*:*",
       "effect": "allow"
     }
   ],
@@ -288,7 +439,6 @@
           "--cdp-endpoint",
           "http://127.0.0.1:9222"
         ],
-        "disabled": true,
         "codemode": false,
         "protocol": "legacy"
       }

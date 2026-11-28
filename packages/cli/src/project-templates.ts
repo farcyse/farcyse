@@ -18,6 +18,7 @@ export function projectTemplates(): Record<string, string> {
     ".farcyse/skills/pwn-rev-playbook/SKILL.md",
     ".farcyse/skills/forensics-misc-playbook/SKILL.md",
     ".farcyse/skills/writeup-n0v4/SKILL.md",
+    ".farcyse/skills/client-side-flag/SKILL.md",
   ]
   return Object.fromEntries(names.map((name) => [name, readFileSync(path.join(root, name), "utf8")]))
 }

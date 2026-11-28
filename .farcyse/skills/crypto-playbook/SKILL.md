@@ -22,3 +22,9 @@ def buka_gcm(key, nonce, ciphertext, tag, aad=b""):
 ```
 
 Catat hasil verifikasi sebelum menafsirkan plaintext sebagai UTF-8 atau flag. [Dokumentasi PyCryptodome](https://www.pycryptodome.org/)
+
+## Flag Integrity & Stop-Rule
+
+Pisahkan flag kandidat dari flag yang sudah `accepted`. Jangan tulis `accepted`/`verified` tanpa mengutip respons API platform yang valid; bila hanya ada kandidat Flag Harvester, tulis status kandidat beserta sumbernya. Setiap klaim teknis harus menyebut `path:line` atau hasil solver yang terukur.
+
+Stop-Rule: maksimal 2 percobaan gagal per sumber eksternal (host target, Google Drive, mirror). Pada kegagalan struktural, tandai `BLOCKED` + bukti lalu berhenti; jangan retry berulang. Catat setiap jalan buntu di `deadends.md` dengan format `hipotesis -> perintah -> hasil -> kesimpulan`.

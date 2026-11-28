@@ -7,7 +7,7 @@ import pkg from "../package.json"
 
 const root = path.resolve(import.meta.dir, "..")
 const args = process.argv.slice(2)
-const defaultTargets = ["windows-x64", "darwin-arm64", "darwin-x64"]
+const defaultTargets = ["windows-x64", "linux-x64", "darwin-arm64", "darwin-x64"]
 const supported = new Set([
   ...defaultTargets,
   "windows-arm64",

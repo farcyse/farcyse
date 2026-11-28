@@ -29,4 +29,8 @@ Sertakan decoder atau skrip analisis lokal yang dipakai, versi dependensi, perin
 
 ## Flag
 
-Salin flag persis termasuk kapitalisasi dan kurung. Sebutkan bukti konfirmasi, misalnya status accepted dari panitia atau catatan verifikasi tim. Bila bukti baru berupa kandidat Flag Harvester, tulis status kandidat dan sumbernya. Tandai flag yang belum ditemukan secara eksplisit.
+Salin flag persis termasuk kapitalisasi dan kurung. Pisahkan flag kandidat dari flag yang sudah `accepted`: jangan tulis `accepted`/`verified` tanpa mengutip respons API platform yang valid. Sebutkan bukti konfirmasi, misalnya status accepted dari panitia atau catatan verifikasi tim. Bila bukti baru berupa kandidat Flag Harvester, tulis status kandidat dan sumbernya. Tandai flag yang belum ditemukan secara eksplisit.
+
+## Stop-Rule
+
+Maksimal 2 percobaan gagal per sumber eksternal (host target, Google Drive, mirror). Pada kegagalan struktural, tandai `BLOCKED` + bukti lalu berhenti; jangan retry berulang. Rujuk jalan buntu yang tercatat di `deadends.md` (format `hipotesis -> perintah -> hasil -> kesimpulan`) sebagai bagian dari langkah yang benar-benar dilakukan.

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { initialize } from "../src/commands/handlers/init"
 import { isolatedEnv, transpilerCache } from "./fixture/environment"
@@ -18,6 +18,7 @@ test("FarCyse CLI serves the local workflow and specialist preset", async () => 
   await using root = await tmpdir()
   const workspace = path.join(root.path, "project")
   const state = path.join(workspace, ".farcyse")
+  const artifacts = path.join(state, "artifacts")
   const inbox = path.join(state, "inbox", "demo")
   const sample = '{"log":{"entries":[]}}\n'
   const filename = "http sample.har"
@@ -34,9 +35,13 @@ test("FarCyse CLI serves the local workflow and specialist preset", async () => 
     FARCYSE_CONFIG: undefined,
     FARCYSE_CONFIG_PROJECT_DISABLE: undefined,
     FARCYSE_DISABLE_PROJECT_CONFIG: undefined,
+    FARCYSE_DEDUP_MIN_BYTES: "0",
     FARCYSE_CONFIG_CONTENT: JSON.stringify({
       model: "farcyse-offline-test/unavailable",
       agents: { forensics: { model: "openai/gpt-5.4-mini" } },
+      // Keep the fixture MCP registered (not disabled) without spawning the real Playwright
+      // npx server, whose child processes outlive the test server on Windows and lock the temp dir.
+      mcp: { servers: { playwright_fixture: { type: "local", command: ["node", "-e", ""], protocol: "legacy" } } },
     }),
   })
   const server = Bun.spawn([...entry, "serve", "--hostname", "127.0.0.1", "--port", "0"], {
@@ -104,7 +109,14 @@ test("FarCyse CLI serves the local workflow and specialist preset", async () => 
     const mcp = await request("/api/mcp?" + location)
     expect(mcp.ok).toBe(true)
     const servers: { data: { name: string; status: { status: string } }[] } = await mcp.json()
-    expect(servers.data).toContainEqual({ name: "playwright_fixture", status: { status: "disabled" } })
+    expect(servers.data.find((s) => s.name === "playwright_fixture")?.status.status).not.toBe("disabled")
+    const template = JSON.parse(await readFile(path.join(workspace, "farcyse.json"), "utf8"))
+    expect(template.mcp.servers.playwright_fixture).toMatchObject({
+      type: "local",
+      command: ["npx", "-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", "http://127.0.0.1:9222"],
+      protocol: "legacy",
+    })
+    expect(template.mcp.servers.playwright_fixture.disabled).not.toBe(true)
 
     const created = await request("/api/session", { title: "FarCyse local workflow", location: { directory: workspace } })
     expect(created.ok).toBe(true)
@@ -122,8 +134,19 @@ test("FarCyse CLI serves the local workflow and specialist preset", async () => 
     const command = (name: string, text: string) => request(sessionPath + "/command", { name, text })
     const synced = await command("sync", "demo")
     expect(synced.status).toBe(204)
-    const imported = path.join(state, "artifacts", "demo", filename)
+    const imported = path.join(artifacts, "demo", filename)
     expect(await readFile(imported, "utf8")).toBe(sample)
+    const manifest = JSON.parse(await readFile(path.join(artifacts, "manifest.json"), "utf8"))
+    expect(manifest).toEqual([
+      {
+        challenge_id: "demo",
+        path: "demo/" + filename,
+        sha256: createHash("sha256").update(sample).digest("hex"),
+        size: Buffer.byteLength(sample),
+        role: "original",
+        parent_sha: null,
+      },
+    ])
 
     await writeFile(path.join(inbox, filename), "later version")
     expect((await command("sync", "demo")).status).toBe(204)
@@ -137,6 +160,35 @@ test("FarCyse CLI serves the local workflow and specialist preset", async () => 
     await symlink(state, path.join(state, "artifacts", "outside"), process.platform === "win32" ? "junction" : "dir")
     expect((await command("triage", "outside/outside.txt")).status).toBeGreaterThanOrEqual(400)
 
+    const slugInbox = path.join(state, "inbox", "My Challenge [Web]")
+    await mkdir(slugInbox, { recursive: true })
+    await writeFile(path.join(slugInbox, "note.txt"), "<html>hello</html>")
+    expect((await command("sync", "My Challenge [Web]")).status).toBe(204)
+    expect(await readFile(path.join(artifacts, "my-challenge-web", "note.txt"), "utf8")).toBe("<html>hello</html>")
+    expect(await readdir(artifacts)).not.toContain("my-challenge-web[-1]")
+
+    const dupeInbox = path.join(state, "inbox", "dupe")
+    await mkdir(dupeInbox, { recursive: true })
+    await writeFile(path.join(dupeInbox, filename), sample)
+    expect((await command("sync", "dupe")).status).toBe(204)
+    const dedupManifest = JSON.parse(await readFile(path.join(artifacts, "manifest.json"), "utf8")) as Array<{
+      challenge_id: string
+      path: string
+      sha256: string
+      size: number
+      role: string
+      parent_sha: string | null
+    }>
+    expect(dedupManifest).toContainEqual({
+      challenge_id: "dupe",
+      path: "demo/" + filename,
+      sha256: createHash("sha256").update(sample).digest("hex"),
+      size: Buffer.byteLength(sample),
+      role: "derived",
+      parent_sha: createHash("sha256").update(sample).digest("hex"),
+    })
+    expect(await readdir(artifacts)).not.toContain("dupe")
+
     const inboxResult = await request(sessionPath + "/inbox")
     expect(inboxResult.ok).toBe(true)
     const reports = await inboxResult.text()
@@ -146,6 +198,32 @@ test("FarCyse CLI serves the local workflow and specialist preset", async () => 
     expect(reports).toContain(createHash("sha256").update(sample).digest("hex"))
     expect(reports).toContain("Fast triage suggestion unavailable. Local inventory is complete.")
     expect(reports).toContain("Local review queue: 0 candidate record(s)")
+
+    await writeFile(
+      path.join(state, "flags.jsonl"),
+      JSON.stringify({
+        challenge_id: "demo",
+        title: "Demo",
+        flag: "CTF{accepted}",
+        status: "accepted",
+        source: "solver",
+        evidence_path: imported,
+        attempts_left: 0,
+        api_response: { status: "correct" },
+        submission_type: "file",
+        artifact_paths: ["demo/" + filename],
+      }) + "\n",
+    )
+    expect((await command("sync", "")).status).toBe(204)
+    expect((await command("writeup", "")).status).toBe(204)
+    const queued = await (await request(sessionPath + "/inbox")).text()
+    expect(queued).toContain("Writeup queue: 1 accepted challenge(s) missing WRITEUP.md")
+    expect(queued).toContain("demo -> .farcyse/artifacts/demo/WRITEUP.md")
+
+    await writeFile(path.join(artifacts, "demo", "WRITEUP.md"), "# Demo\n")
+    expect((await command("writeup", "")).status).toBe(204)
+    const done = await (await request(sessionPath + "/inbox")).text()
+    expect(done).toContain("every accepted challenge already has WRITEUP.md")
   } finally {
     if (server.exitCode === null) server.kill()
     await server.exited

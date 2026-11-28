@@ -17,6 +17,7 @@ const files = [
   ".farcyse/skills/pwn-rev-playbook/SKILL.md",
   ".farcyse/skills/forensics-misc-playbook/SKILL.md",
   ".farcyse/skills/writeup-n0v4/SKILL.md",
+  ".farcyse/skills/client-side-flag/SKILL.md",
 ]
 
 test("farcyse init scaffolds an empty directory using the bundled team templates", async () => {

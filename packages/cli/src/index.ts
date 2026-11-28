@@ -50,6 +50,8 @@ const loggedArgs = args.map((arg, index) => (index < kept ? arg : "<redacted>"))
 
 const Handlers = Runtime.handlers(Commands, {
   $: () => import("./commands/handlers/default"),
+  doctor: () => import("./commands/handlers/doctor"),
+  status: () => import("./commands/handlers/status"),
   init: () => import("./commands/handlers/init"),
   upgrade: () => import("./commands/handlers/upgrade"),
   uninstall: () => import("./commands/handlers/uninstall"),
