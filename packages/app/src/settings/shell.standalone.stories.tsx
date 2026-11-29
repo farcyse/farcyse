@@ -1,11 +1,12 @@
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router"
 import { DialogStoryRuntime, STORY_LOCKED_SERVER, STORY_SERVER } from "@/components-lab/dialog-story-runtime"
+import { createFarCyseStoryFetch } from "@/farcyse/story-fetch"
 import { ServerConnection } from "@/runtime/server/registry"
 import { SettingsScreen } from "@/settings/shell"
 import { SettingsSurfaceProvider, type SettingsRootTab } from "@/settings/surface"
 import { LayoutProvider } from "@/shell/state/layout"
 
-function SettingsStory(props: { tab: SettingsRootTab; subtab?: string; locked?: boolean }) {
+function SettingsStory(props: { tab: SettingsRootTab; subtab?: string; locked?: boolean; farcyse?: boolean }) {
   const history = createMemoryHistory()
 
   const query = new URLSearchParams({ tab: props.tab })
@@ -16,7 +17,10 @@ function SettingsStory(props: { tab: SettingsRootTab; subtab?: string; locked?: 
   history.set({ value: `/settings?${query}`, replace: true, scroll: false })
 
   return (
-    <DialogStoryRuntime servers={props.locked ? [STORY_SERVER, STORY_LOCKED_SERVER] : undefined}>
+    <DialogStoryRuntime
+      servers={props.locked ? [STORY_SERVER, STORY_LOCKED_SERVER] : undefined}
+      fetch={props.farcyse ? createFarCyseStoryFetch() : undefined}
+    >
       <div class="h-full min-h-[640px] w-full overflow-hidden bg-v2-background-bg-base">
         <MemoryRouter
           history={history}
@@ -58,3 +62,5 @@ export const Plugins = {
 }
 
 export const UnavailableServer = { render: () => <SettingsStory tab="providers" locked /> }
+
+export const FarCyseUpdates = { render: () => <SettingsStory tab="updates" farcyse /> }

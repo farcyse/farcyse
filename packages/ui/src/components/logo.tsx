@@ -1,4 +1,14 @@
-import { type ComponentProps } from "solid-js"
+import { For, type ComponentProps } from "solid-js"
+
+export const logoLetters: readonly { x: number; stem: string; shadow?: string }[] = [
+  { x: 0, stem: "M0 0H24V6H6V15H21V21H6V36H0Z" },
+  { x: 36, stem: "M0 6H24V36H0V18H18V12H0ZM6 24H18V30H6Z", shadow: "M6 27H18V30H6Z" },
+  { x: 69, stem: "M0 36V6H24V15H18V12H6V36Z", shadow: "M6 12H18V18H6Z" },
+  { x: 105, stem: "M24 9H6V30H24V36H0V0H24Z", shadow: "M6 18H24V30H6Z" },
+  { x: 141, stem: "M0 6H6V24H18V6H24V42H0V36H18V30H0Z", shadow: "M6 18H18V24H6Z" },
+  { x: 174, stem: "M0 6H24V12H6V18H24V36H0V30H18V24H0Z", shadow: "M6 24H18V30H6Z" },
+  { x: 210, stem: "M0 6H24V24H6V30H24V36H0ZM6 12H18V18H6Z", shadow: "M6 24H24V30H6Z" },
+]
 
 export const Mark = (props: { class?: string }) => {
   return (
@@ -37,26 +47,18 @@ export const Logo = (props: { class?: string }) => {
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 234 42"
       fill="none"
+      fill-rule="evenodd"
+      aria-hidden="true"
       classList={{ [props.class ?? ""]: !!props.class }}
     >
-      <g>
-        <path d="M18 30H6V18H18V30Z" fill="var(--icon-weak-base)" />
-        <path d="M18 12H6V30H18V12ZM24 36H0V6H24V36Z" fill="var(--icon-base)" />
-        <path d="M48 30H36V18H48V30Z" fill="var(--icon-weak-base)" />
-        <path d="M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z" fill="var(--icon-base)" />
-        <path d="M84 24V30H66V24H84Z" fill="var(--icon-weak-base)" />
-        <path d="M84 24H66V30H84V36H60V6H84V24ZM66 18H78V12H66V18Z" fill="var(--icon-base)" />
-        <path d="M108 36H96V18H108V36Z" fill="var(--icon-weak-base)" />
-        <path d="M108 12H96V36H90V6H108V12ZM114 36H108V12H114V36Z" fill="var(--icon-base)" />
-        <path d="M144 30H126V18H144V30Z" fill="var(--icon-weak-base)" />
-        <path d="M144 12H126V30H144V36H120V6H144V12Z" fill="var(--icon-strong-base)" />
-        <path d="M168 30H156V18H168V30Z" fill="var(--icon-weak-base)" />
-        <path d="M168 12H156V30H168V12ZM174 36H150V6H174V36Z" fill="var(--icon-strong-base)" />
-        <path d="M198 30H186V18H198V30Z" fill="var(--icon-weak-base)" />
-        <path d="M198 12H186V30H198V12ZM204 36H180V6H198V0H204V36Z" fill="var(--icon-strong-base)" />
-        <path d="M234 24V30H216V24H234Z" fill="var(--icon-weak-base)" />
-        <path d="M216 12V18H228V12H216ZM234 24H216V30H234V36H210V6H234V24Z" fill="var(--icon-strong-base)" />
-      </g>
+      <For each={logoLetters}>
+        {(letter, index) => (
+          <g transform={`translate(${letter.x})`}>
+            <path d={letter.shadow} fill="var(--icon-weak-base)" />
+            <path d={letter.stem} fill={index() < 3 ? "var(--icon-base)" : "var(--icon-strong-base)"} />
+          </g>
+        )}
+      </For>
     </svg>
   )
 }

@@ -6,6 +6,7 @@ import { useGlobal } from "@/runtime/server/runtime"
 import { usePlatform } from "@/runtime/platform/platform"
 import { createEffect, lazy, Suspense } from "solid-js"
 import type { LocationRef } from "@opencode/client/promise"
+import { useFarCyseSetup } from "@/farcyse/open-setup"
 import { directoryPickerKind } from "./policy"
 
 const DirectoryPickerDialog = lazy(() =>
@@ -17,6 +18,7 @@ type DirectoryPickerInput = {
   location?: LocationRef
   title?: string
   multiple?: boolean
+  offerSetup?: boolean
   onSelect: (result: string | string[] | null) => void
 }
 
@@ -25,6 +27,7 @@ export function useDirectoryPicker() {
   const servers = useServers()
   const dialog = useDialog()
   const global = useGlobal()
+  const setup = platform.platform === "web" ? useFarCyseSetup() : undefined
 
   return (input: DirectoryPickerInput) => {
     if (
@@ -37,6 +40,7 @@ export function useDirectoryPicker() {
     }
 
     const key = ServerConnection.key(input.server)
+    const web = platform.platform === "web"
 
     // The picker lists folders through the server's live controller. Without one, as while the server rejects our
     // credentials, it would open on an empty backdrop, so the pick ends as cancelled.
@@ -65,7 +69,20 @@ export function useDirectoryPicker() {
         return (
           <ServerProvider conn={input.server}>
             <Suspense>
-              <DirectoryPickerDialog {...input} onSelect={onSelect} />
+              <DirectoryPickerDialog
+                {...input}
+                allowCreate={web}
+                onSelect={onSelect}
+                onSetup={
+                  web && input.offerSetup
+                    ? (directory) => {
+                        onSelect(input.multiple ? [directory] : directory)
+                        dialog.close(id)
+                        setup?.(input.server, directory)
+                      }
+                    : undefined
+                }
+              />
             </Suspense>
           </ServerProvider>
         )

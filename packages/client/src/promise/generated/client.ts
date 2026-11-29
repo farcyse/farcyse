@@ -364,6 +364,20 @@ import type {
   ConfigShellsOutput,
   ExperimentalConfigUpdateInput,
   ExperimentalConfigUpdateOutput,
+  ExperimentalFarcyseWorkspaceMkdirInput,
+  ExperimentalFarcyseWorkspaceMkdirOutput,
+  ExperimentalFarcyseSetupGetInput,
+  ExperimentalFarcyseSetupGetOutput,
+  ExperimentalFarcyseInitInput,
+  ExperimentalFarcyseInitOutput,
+  ExperimentalFarcyseSetupSaveInput,
+  ExperimentalFarcyseSetupSaveOutput,
+  ExperimentalFarcyseLightpandaDetectOutput,
+  ExperimentalFarcyseLightpandaInstallInput,
+  ExperimentalFarcyseLightpandaInstallOutput,
+  ExperimentalFarcyseDoctorInput,
+  ExperimentalFarcyseDoctorOutput,
+  ExperimentalFarcyseUpdateOutput,
 } from "./types.js"
 import { ClientError } from "./client-error.js"
 
@@ -2104,6 +2118,108 @@ export function make(options: ClientOptions) {
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
+            },
+            requestOptions,
+          ),
+      },
+      farcyse: {
+        workspace: {
+          mkdir: (input: ExperimentalFarcyseWorkspaceMkdirInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalFarcyseWorkspaceMkdirOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/farcyse/workspace/mkdir`,
+                body: { parentDir: input["parentDir"], name: input["name"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 403, 409, 500],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+        setup: {
+          get: (input: ExperimentalFarcyseSetupGetInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalFarcyseSetupGetOutput>(
+              {
+                method: "GET",
+                path: `/api/experimental/farcyse/setup`,
+                query: { directory: input["directory"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 403, 500],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          save: (input: ExperimentalFarcyseSetupSaveInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalFarcyseSetupSaveOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/farcyse/setup`,
+                body: { directory: input["directory"], form: input["form"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 403, 500],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+        init: (input: ExperimentalFarcyseInitInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalFarcyseInitOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/farcyse/init`,
+              body: { directory: input["directory"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 500],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        lightpanda: {
+          detect: (requestOptions?: RequestOptions) =>
+            request<ExperimentalFarcyseLightpandaDetectOutput>(
+              {
+                method: "GET",
+                path: `/api/experimental/farcyse/lightpanda`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 500],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          install: (input: ExperimentalFarcyseLightpandaInstallInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalFarcyseLightpandaInstallOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/farcyse/lightpanda/install`,
+                body: { runtime: input["runtime"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 403, 500],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+        doctor: (input: ExperimentalFarcyseDoctorInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalFarcyseDoctorOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/farcyse/doctor`,
+              body: { directory: input["directory"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 500],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        update: (requestOptions?: RequestOptions) =>
+          request<ExperimentalFarcyseUpdateOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/farcyse/update`,
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
             },
             requestOptions,
           ),

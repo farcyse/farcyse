@@ -2,6 +2,7 @@ import { Database } from "@opencode/core/database/database"
 import { V1Migration } from "@opencode/core/database/v1-migration"
 import { App } from "@opencode/core/app"
 import { CodeModeApi } from "@opencode/core/codemode/api"
+import { FARCYSE_API_PATH } from "@opencode/protocol/groups/farcyse"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Node } from "@opencode/util/effect/app-node"
 import { fetchLayer, httpClient, httpFetch } from "@opencode/util/effect/app-node-platform"
@@ -159,6 +160,10 @@ function makeRoutes(
         CodeModeApi.Service.of({
           fetch: (request) =>
             Effect.suspend(() => {
+              const pathname = new URL(request.url).pathname
+              // Host setup is requested by the UI or SDK client, never with the agent's implicit server credential.
+              if (pathname === FARCYSE_API_PATH || pathname.startsWith(`${FARCYSE_API_PATH}/`))
+                return Effect.succeed(new Response(null, { status: 403 }))
               const handle = internal
               if (!handle) return Effect.fail(new Error("The OpenCode API is not ready yet."))
               if (Option.isSome(credential)) request.headers.set("authorization", credential.value)

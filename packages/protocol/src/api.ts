@@ -19,6 +19,7 @@ import type { Definition } from "@opencode/schema/event"
 import { AgentGroup } from "./groups/agent.js"
 import { PluginGroup } from "./groups/plugin.js"
 import { ServerGroup } from "./groups/server.js"
+import { FarCyseGroup } from "./groups/farcyse.js"
 import { DebugGroup } from "./groups/debug.js"
 import { makePtyGroup } from "./groups/pty.js"
 import { ShellGroup } from "./groups/shell.js"
@@ -97,6 +98,7 @@ type ApiGroups<
   Event extends HttpApiGroup.Constraint,
 > =
   | typeof ServerGroup
+  | typeof FarCyseGroup
   | typeof DebugGroup
   | typeof MigrationGroup
   | typeof WorktreeGroup
@@ -200,6 +202,7 @@ const makeApiFromGroup = <
     .add(UsageGroup.middleware(locationMiddleware))
     .add(FlagGroup.middleware(locationMiddleware))
     .add(ConfigGroup.middleware(locationMiddleware))
+    .add(FarCyseGroup)
     .annotateMerge(
       OpenApi.annotations({
         title: "opencode HttpApi",

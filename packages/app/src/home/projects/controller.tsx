@@ -47,6 +47,7 @@ export function createHomeProjectsController(home: HomeController, options?: { a
       server: conn,
       title: language.t("command.project.open"),
       multiple: true,
+      offerSetup: true,
       onSelect: (result) => home.project.add(conn, homeProjectDirectories(result)),
     })
   }

@@ -58,6 +58,7 @@ export const SettingsProjects: Component<{
       server: props.server,
       title: language.t("command.project.open"),
       multiple: true,
+      offerSetup: true,
       onSelect: (result) => {
         const directories = homeProjectDirectories(result)
 

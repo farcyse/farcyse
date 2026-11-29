@@ -32,7 +32,9 @@ import { ProjectSettingsExtensions } from "./workspaces/project-extensions"
 import { useSettingsSurface } from "./surface"
 import { settingsViewRedirect } from "./route"
 import { pageIcons, pageLabels } from "./pages"
-import { PluginSettingsPages } from "@/runtime/plugin/settings-page-view"
+import { PluginSettingsPageContent, PluginSettingsPages } from "@/runtime/plugin/settings-page-view"
+import { usePlatform } from "@/runtime/platform/platform"
+import { FarCyseServerUpdates } from "@/farcyse/updates"
 import "@/settings/settings.css"
 
 const rootClientTabs = [
@@ -169,6 +171,7 @@ function RootSettings() {
   const dialog = useDialog()
   const surface = useSettingsSurface()
   const inventory = useSettingsServers()
+  const web = usePlatform().platform === "web"
 
   const [state, setState] = createStore<{ worktreeFilterReset: number; modelProvider: string | undefined }>({
     worktreeFilterReset: 0,
@@ -201,7 +204,7 @@ function RootSettings() {
   const pluginTabs = (include: (page: { id: string; group?: "about" }) => boolean) =>
     surface.plugins
       .pages()
-      .filter((item) => include(item.value))
+      .filter((item) => (!web || item.value.id !== "updates") && include(item.value))
       .map((item) => ({ value: item.value.id, icon: item.value.icon ?? pageIcons.extensions, label: item.value.title }))
 
   const groups = createMemo<SettingsNavGroup[]>(() =>
@@ -223,7 +226,12 @@ function RootSettings() {
           ...pluginTabs((page) => page.id === "pairing"),
         ],
       },
-      { items: pluginTabs((page) => !page.group && page.id !== "pairing") },
+      {
+        items: [
+          ...(web ? [{ value: "updates", icon: pageIcons.updates, label: language.t(pageLabels.updates) }] : []),
+          ...pluginTabs((page) => !page.group && page.id !== "pairing"),
+        ],
+      },
       {
         items: [
           ...pluginTabs((page) => page.group === "about"),
@@ -261,7 +269,31 @@ function RootSettings() {
       <SettingsPanel value="shortcuts">
         <SettingsKeybinds active={surface.view().tab === "shortcuts"} />
       </SettingsPanel>
-      <PluginSettingsPages />
+      <PluginSettingsPages omit={web ? "updates" : undefined} />
+      <Show when={web}>
+        <SettingsPanel value="updates">
+          <div class="settings-tab-header">
+            <div class="settings-tab-header-row">
+              <h2 class="settings-tab-title">{language.t("farcyse.update.page")}</h2>
+              <div class="settings-tab-header-actions">
+                <SettingsServerSwitcher />
+              </div>
+            </div>
+          </div>
+          <PluginSettingsPageContent id="updates" />
+          <Show
+            when={reachable()}
+            keyed
+            fallback={<p class="settings-tab-body">{language.t("farcyse.update.chooseServer")}</p>}
+          >
+            {(server) => (
+              <SettingsServerDataScope server={server}>
+                <FarCyseServerUpdates />
+              </SettingsServerDataScope>
+            )}
+          </Show>
+        </SettingsPanel>
+      </Show>
       <SettingsPanel value="experimental">
         <SettingsExperimental />
       </SettingsPanel>

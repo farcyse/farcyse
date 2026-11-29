@@ -358,6 +358,20 @@ import type {
   ConfigShellsOutput,
   ExperimentalConfigUpdateInput,
   ExperimentalConfigUpdateOutput,
+  ExperimentalFarcyseWorkspaceMkdirInput,
+  ExperimentalFarcyseWorkspaceMkdirOutput,
+  ExperimentalFarcyseSetupGetInput,
+  ExperimentalFarcyseSetupGetOutput,
+  ExperimentalFarcyseInitInput,
+  ExperimentalFarcyseInitOutput,
+  ExperimentalFarcyseSetupSaveInput,
+  ExperimentalFarcyseSetupSaveOutput,
+  ExperimentalFarcyseLightpandaDetectOutput,
+  ExperimentalFarcyseLightpandaInstallInput,
+  ExperimentalFarcyseLightpandaInstallOutput,
+  ExperimentalFarcyseDoctorInput,
+  ExperimentalFarcyseDoctorOutput,
+  ExperimentalFarcyseUpdateOutput,
 } from "../api/api.js"
 import { ClientError } from "./client-error.js"
 
@@ -2220,6 +2234,67 @@ const adaptGroupExperimentalConfig = (raw: RawClient["server.config"]) => ({
   update: EndpointExperimentalConfigUpdate(raw),
 })
 
+const EndpointExperimentalFarcyseWorkspaceMkdir =
+  (raw: RawClient["server.farcyse"]) => (input: ExperimentalFarcyseWorkspaceMkdirInput) =>
+    preserveEffect<ExperimentalFarcyseWorkspaceMkdirOutput>()(
+      raw["farcyse.workspace.mkdir"]({ payload: { parentDir: input["parentDir"], name: input["name"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalFarcyseSetupGet =
+  (raw: RawClient["server.farcyse"]) => (input: ExperimentalFarcyseSetupGetInput) =>
+    preserveEffect<ExperimentalFarcyseSetupGetOutput>()(
+      raw["farcyse.setup.get"]({ query: { directory: input["directory"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalFarcyseInit = (raw: RawClient["server.farcyse"]) => (input: ExperimentalFarcyseInitInput) =>
+  preserveEffect<ExperimentalFarcyseInitOutput>()(
+    raw["farcyse.init"]({ payload: { directory: input["directory"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalFarcyseSetupSave =
+  (raw: RawClient["server.farcyse"]) => (input: ExperimentalFarcyseSetupSaveInput) =>
+    preserveEffect<ExperimentalFarcyseSetupSaveOutput>()(
+      raw["farcyse.setup.save"]({ payload: { directory: input["directory"], form: input["form"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalFarcyseLightpandaDetect = (raw: RawClient["server.farcyse"]) => () =>
+  preserveEffect<ExperimentalFarcyseLightpandaDetectOutput>()(
+    raw["farcyse.lightpanda.detect"]({}).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalFarcyseLightpandaInstall =
+  (raw: RawClient["server.farcyse"]) => (input: ExperimentalFarcyseLightpandaInstallInput) =>
+    preserveEffect<ExperimentalFarcyseLightpandaInstallOutput>()(
+      raw["farcyse.lightpanda.install"]({ payload: { runtime: input["runtime"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalFarcyseDoctor =
+  (raw: RawClient["server.farcyse"]) => (input: ExperimentalFarcyseDoctorInput) =>
+    preserveEffect<ExperimentalFarcyseDoctorOutput>()(
+      raw["farcyse.doctor"]({ payload: { directory: input["directory"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalFarcyseUpdate = (raw: RawClient["server.farcyse"]) => () =>
+  preserveEffect<ExperimentalFarcyseUpdateOutput>()(raw["farcyse.update"]({}).pipe(Effect.mapError(mapClientError)))
+
+const adaptGroupExperimentalFarcyse = (raw: RawClient["server.farcyse"]) => ({
+  workspace: { mkdir: EndpointExperimentalFarcyseWorkspaceMkdir(raw) },
+  setup: { get: EndpointExperimentalFarcyseSetupGet(raw), save: EndpointExperimentalFarcyseSetupSave(raw) },
+  init: EndpointExperimentalFarcyseInit(raw),
+  lightpanda: {
+    detect: EndpointExperimentalFarcyseLightpandaDetect(raw),
+    install: EndpointExperimentalFarcyseLightpandaInstall(raw),
+  },
+  doctor: EndpointExperimentalFarcyseDoctor(raw),
+  update: EndpointExperimentalFarcyseUpdate(raw),
+})
+
 const adaptClient = (raw: RawClient) => {
   const client = {
     server: adaptGroupServer(raw["server.server"]),
@@ -2239,6 +2314,7 @@ const adaptClient = (raw: RawClient) => {
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),
       config: adaptGroupExperimentalConfig(raw["server.config"]),
+      farcyse: adaptGroupExperimentalFarcyse(raw["server.farcyse"]),
     },
     message: adaptGroupMessage(raw["server.message"]),
     model: adaptGroupModel(raw["server.model"]),

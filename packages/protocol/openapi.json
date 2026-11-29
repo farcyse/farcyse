@@ -17721,6 +17721,595 @@
           "required": true
         }
       }
+    },
+    "/api/experimental/farcyse/workspace/mkdir": {
+      "post": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.workspace.mkdir",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "directory": {
+                      "type": "string",
+                      "description": "Absolute directory on the server host."
+                    }
+                  },
+                  "required": ["directory"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create a child folder inside an existing directory. Experimental: may change without compatibility guarantees.",
+        "summary": "Create folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parentDir": {
+                    "type": "string",
+                    "description": "Absolute path of an existing directory on the server host."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "A single folder name, without path separators."
+                  }
+                },
+                "required": ["parentDir", "name"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/farcyse/setup": {
+      "get": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.setup.get",
+        "parameters": [
+          {
+            "name": "directory",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Absolute directory on the server host."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.SetupState",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.SetupState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the current setup fields without returning secrets. Experimental: may change without compatibility guarantees.",
+        "summary": "Read workspace setup"
+      },
+      "post": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.setup.save",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.SetupState",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.SetupState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Save the workspace configuration and store any supplied Playwright token in the server's secret store. Experimental: may change without compatibility guarantees.",
+        "summary": "Save workspace setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Absolute directory on the server host."
+                  },
+                  "form": {
+                    "$ref": "#/components/schemas/FarCyse.SetupForm"
+                  }
+                },
+                "required": ["directory", "form"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/farcyse/init": {
+      "post": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.init",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.InitResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.InitResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Create the basic FarCyse workspace files and folders, preserving existing files. Experimental: may change without compatibility guarantees.",
+        "summary": "Initialize workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Absolute directory on the server host."
+                  }
+                },
+                "required": ["directory"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/farcyse/lightpanda": {
+      "get": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.lightpanda.detect",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.LightpandaStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.LightpandaStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Report browser installation status and available runtimes on the server host. Experimental: may change without compatibility guarantees.",
+        "summary": "Detect Lightpanda"
+      }
+    },
+    "/api/experimental/farcyse/lightpanda/install": {
+      "post": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.lightpanda.install",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.LightpandaInstall",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.LightpandaInstall"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Install Lightpanda on the server host using the explicitly selected runtime. Experimental: may change without compatibility guarantees.",
+        "summary": "Install Lightpanda",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "runtime": {
+                    "type": "string",
+                    "enum": ["wsl", "docker", "native"]
+                  }
+                },
+                "required": ["runtime"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/farcyse/doctor": {
+      "post": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.doctor",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.DoctorResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.DoctorResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Check the host and workspace configuration and return checks and their summary. Experimental: may change without compatibility guarantees.",
+        "summary": "Run workspace diagnostics",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Absolute directory on the server host."
+                  }
+                },
+                "required": ["directory"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/farcyse/update": {
+      "get": {
+        "tags": ["farcyse"],
+        "operationId": "experimental.farcyse.update",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "FarCyse.NpmUpdate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FarCyse.NpmUpdate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Compare the installed server version with the latest @farcyse/cli version on npm. Experimental: may change without compatibility guarantees.",
+        "summary": "Check for FarCyse updates"
+      }
     }
   },
   "components": {
@@ -17745,6 +18334,12 @@
           },
           "model": {
             "$ref": "#/components/schemas/Model.Ref"
+          },
+          "model_fallbacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model.Ref"
+            }
           },
           "request": {
             "$ref": "#/components/schemas/Provider.Request"
@@ -18475,6 +19070,12 @@
               }
             ]
           },
+          "model_fallbacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Config.ModelSelectionEncoded"
+            }
+          },
           "request": {
             "type": "object",
             "properties": {
@@ -18678,6 +19279,127 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "model_fallbacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Config.ModelSelectionEncoded"
+            }
+          },
+          "model_tiers": {
+            "type": "object",
+            "properties": {
+              "fast": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "providerID": {
+                        "type": "string",
+                        "pattern": "^[^/#]+$"
+                      },
+                      "model": {
+                        "type": "string",
+                        "pattern": "^[^#]+$"
+                      },
+                      "variant": {
+                        "type": "string",
+                        "pattern": "^[^#]+$"
+                      }
+                    },
+                    "required": ["providerID", "model"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "standard": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "providerID": {
+                        "type": "string",
+                        "pattern": "^[^/#]+$"
+                      },
+                      "model": {
+                        "type": "string",
+                        "pattern": "^[^#]+$"
+                      },
+                      "variant": {
+                        "type": "string",
+                        "pattern": "^[^#]+$"
+                      }
+                    },
+                    "required": ["providerID", "model"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "reasoning": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "providerID": {
+                        "type": "string",
+                        "pattern": "^[^/#]+$"
+                      },
+                      "model": {
+                        "type": "string",
+                        "pattern": "^[^#]+$"
+                      },
+                      "variant": {
+                        "type": "string",
+                        "pattern": "^[^#]+$"
+                      }
+                    },
+                    "required": ["providerID", "model"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "platform": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "$ref": "#/components/schemas/Config.PlatformType"
+              },
+              "base_url": {
+                "type": "string"
+              },
+              "api_base": {
+                "type": "string"
+              },
+              "auth_type": {
+                "$ref": "#/components/schemas/Config.PlatformAuthType"
+              },
+              "challenge_list_path": {
+                "type": "string"
+              },
+              "submit_path": {
+                "type": "string"
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": false
+          },
+          "flag_format": {
+            "type": "string"
           },
           "default_agent": {
             "type": "string"
@@ -19506,6 +20228,33 @@
         },
         "additionalProperties": false
       },
+      "Config.ModelSelectionEncoded": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[^/#]+\\/[^#]+(?:#[^#]+)?$"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "providerID": {
+                "type": "string",
+                "pattern": "^[^/#]+$"
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^[^#]+$"
+              },
+              "variant": {
+                "type": "string",
+                "pattern": "^[^#]+$"
+              }
+            },
+            "required": ["providerID", "model"],
+            "additionalProperties": false
+          }
+        ]
+      },
       "Config.Patch": {
         "type": "object",
         "properties": {
@@ -19522,6 +20271,14 @@
         },
         "required": ["shell"],
         "additionalProperties": false
+      },
+      "Config.PlatformAuthType": {
+        "type": "string",
+        "enum": ["bearer", "cookie", "browser"]
+      },
+      "Config.PlatformType": {
+        "type": "string",
+        "enum": ["ctfd", "custom-spa-bearer", "browser-assisted"]
       },
       "Config.Plugin.EntryEncoded": {
         "type": "object",
@@ -19999,6 +20756,194 @@
         "required": ["type", "aggregateID"],
         "additionalProperties": false,
         "description": "Marker emitted once when a log read reaches its captured watermark. The reader holds every event committed at or below seq."
+      },
+      "FarCyse.DoctorCheck": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        },
+        "required": ["name", "ok", "category"],
+        "additionalProperties": false
+      },
+      "FarCyse.DoctorResult": {
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarCyse.DoctorCheck"
+            }
+          },
+          "summary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarCyse.DoctorSummary"
+            }
+          }
+        },
+        "required": ["checks", "summary"],
+        "additionalProperties": false
+      },
+      "FarCyse.DoctorSummary": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["OK", "WARN", "FAIL"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["label", "status", "detail"],
+        "additionalProperties": false
+      },
+      "FarCyse.InitResult": {
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["written", "skipped"],
+        "additionalProperties": false
+      },
+      "FarCyse.LightpandaInstall": {
+        "type": "object",
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "enum": ["wsl", "docker", "native"]
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": ["runtime"],
+        "additionalProperties": false
+      },
+      "FarCyse.LightpandaStatus": {
+        "type": "object",
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "runtime": {
+            "type": "string",
+            "enum": ["wsl", "docker", "native"]
+          },
+          "path": {
+            "type": "string"
+          },
+          "wsl": {
+            "type": "boolean"
+          },
+          "docker": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["already_installed", "can_install_via_wsl", "can_install_via_docker", "needs_runtime_setup"]
+          }
+        },
+        "required": ["installed", "wsl", "docker", "state"],
+        "additionalProperties": false
+      },
+      "FarCyse.NpmUpdate": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["npm"]
+          },
+          "installedVersion": {
+            "type": "string"
+          },
+          "latestVersion": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "installedVersion", "updateAvailable"],
+        "additionalProperties": false
+      },
+      "FarCyse.SetupForm": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "flagFormat": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "lightpanda": {
+            "type": "string",
+            "enum": ["skip", "wsl", "docker", "native"]
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": ["url", "flagFormat", "skill", "lightpanda"],
+        "additionalProperties": false
+      },
+      "FarCyse.SetupState": {
+        "type": "object",
+        "properties": {
+          "exists": {
+            "type": "boolean"
+          },
+          "form": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "flagFormat": {
+                "type": "string"
+              },
+              "skill": {
+                "type": "string"
+              },
+              "lightpanda": {
+                "type": "string",
+                "enum": ["skip", "wsl", "docker", "native"]
+              }
+            },
+            "required": ["url", "flagFormat", "skill", "lightpanda"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["exists", "form"],
+        "additionalProperties": false
       },
       "FileDiff.Info": {
         "type": "object",
@@ -33989,6 +34934,10 @@
     {
       "name": "config",
       "description": "Location-scoped configuration routes."
+    },
+    {
+      "name": "farcyse",
+      "description": "FarCyse workspace setup and host diagnostics."
     }
   ]
 }

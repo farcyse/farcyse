@@ -100,6 +100,7 @@ export function useProjectStart() {
     picker({
       server: conn,
       title: language.t("session.new.project.add"),
+      offerSetup: true,
       onSelect(result) {
         const directory = Array.isArray(result) ? result[0] : result
 

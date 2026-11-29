@@ -1,4 +1,4 @@
-import { Logo } from "@opencode/ui/logo"
+import { Logo, logoLetters } from "@opencode/ui/logo"
 import { prefersReducedMotion } from "@opencode/ui/motion"
 import { type Accessor, createEffect, For, onCleanup, onMount, Show } from "solid-js"
 import { PinSound } from "./pin-sound"
@@ -16,57 +16,7 @@ import {
 } from "./wordmark-machine"
 import "./wordmark.css"
 
-// Each letter in the 234×42 logo viewBox, with its counter shadow, stem, and bottom-centre pivot.
-const LETTERS = [
-  {
-    cx: 12,
-    weak: "M18 30H6V18H18V30Z",
-    fill: "var(--icon-base)",
-    stem: "M18 12H6V30H18V12ZM24 36H0V6H24V36Z",
-  },
-  {
-    cx: 42,
-    weak: "M48 30H36V18H48V30Z",
-    fill: "var(--icon-base)",
-    stem: "M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z",
-  },
-  {
-    cx: 72,
-    weak: "M84 24V30H66V24H84Z",
-    fill: "var(--icon-base)",
-    stem: "M84 24H66V30H84V36H60V6H84V24ZM66 18H78V12H66V18Z",
-  },
-  {
-    cx: 102,
-    weak: "M108 36H96V18H108V36Z",
-    fill: "var(--icon-base)",
-    stem: "M108 12H96V36H90V6H108V12ZM114 36H108V12H114V36Z",
-  },
-  {
-    cx: 132,
-    weak: "M144 30H126V18H144V30Z",
-    fill: "var(--icon-strong-base)",
-    stem: "M144 12H126V30H144V36H120V6H144V12Z",
-  },
-  {
-    cx: 162,
-    weak: "M168 30H156V18H168V30Z",
-    fill: "var(--icon-strong-base)",
-    stem: "M168 12H156V30H168V12ZM174 36H150V6H174V36Z",
-  },
-  {
-    cx: 192,
-    weak: "M198 30H186V18H198V30Z",
-    fill: "var(--icon-strong-base)",
-    stem: "M198 12H186V30H198V12ZM204 36H180V6H198V0H204V36Z",
-  },
-  {
-    cx: 222,
-    weak: "M234 24V30H216V24H234Z",
-    fill: "var(--icon-strong-base)",
-    stem: "M216 12V18H228V12H216ZM234 24H216V30H234V36H210V6H234V24Z",
-  },
-] as const
+const LAST_LETTER = logoLetters.length - 1
 
 // Lodger geometry, in the logo's 234×42 viewBox units. The lodger is drawn from its bottom centre.
 const W = 234
@@ -166,10 +116,11 @@ export function NewSessionWordmark(props: {
   return (
     <div
       data-component="new-session-wordmark"
-      aria-hidden="true"
       class="pointer-events-none mx-auto w-full max-w-[720px] text-v2-background-bg-inverse"
     >
+      <span class="sr-only" role="img" aria-label="FarCyse" />
       <div
+        aria-hidden="true"
         ref={(el) => {
           box = el
           props.ref(el)
@@ -233,15 +184,15 @@ function WordmarkLodger(props: {
   return (
     <div ref={stage} class="absolute">
       <div ref={flat} data-slot="wordmark-flat" class="absolute inset-0">
-        <svg viewBox="0 0 234 42" fill="none" class="block size-full overflow-visible">
-          <For each={LETTERS}>
+        <svg viewBox="0 0 234 42" fill="none" fill-rule="evenodd" class="block size-full overflow-visible">
+          <For each={logoLetters}>
             {(item, i) => (
               <g ref={(el) => (letters[i()] = el)}>
-                <g class="opacity-[0.16]">
-                  <path d={item.weak} fill="var(--icon-weak-base)" />
-                  <path d={item.stem} fill={item.fill} />
+                <g class="opacity-[0.16]" transform={`translate(${item.x})`}>
+                  <path d={item.shadow} fill="var(--icon-weak-base)" />
+                  <path d={item.stem} fill="var(--icon-base)" />
                 </g>
-                <Show when={i() === 7}>
+                <Show when={i() === LAST_LETTER}>
                   <rect
                     ref={notch}
                     x="224.6"
@@ -315,7 +266,7 @@ function mountLodger(
     off: { type: "carry.frame", inHole: false, over: false, reducedMotion: still },
   } as const
 
-  const poses: LetterPose[] = LETTERS.map(() => ({ x: 0, y: 0, sx: 1, sy: 1, opacity: 1 }))
+  const poses: LetterPose[] = logoLetters.map(() => ({ x: 0, y: 0, sx: 1, sy: 1, opacity: 1 }))
 
   const c = {
     now: 0,
@@ -512,10 +463,10 @@ function mountLodger(
     c.pinY = lerp(PIN_SLOT.y, c.y - 11, clamp01(out / 7))
     c.pinRot = (c.x - REST.x) * 2.5
     c.pinScale = 1 + stress * 0.35
-    poses[7].x = (c.x - REST.x) * 0.12
-    poses[7].y = (c.y - REST.y) * 0.12
-    poses[7].sx = 1 + stress * 0.05
-    poses[7].sy = 1 + stress * 0.05
+    poses[LAST_LETTER].x = (c.x - REST.x) * 0.12
+    poses[LAST_LETTER].y = (c.y - REST.y) * 0.12
+    poses[LAST_LETTER].sx = 1 + stress * 0.05
+    poses[LAST_LETTER].sy = 1 + stress * 0.05
   }
 
   const snapIn = (dt: number) => {
@@ -618,7 +569,7 @@ function mountLodger(
     c.pinOpacity = t < 1.35 ? 1 : 0
 
     poses.forEach((p, i) => {
-      const start = (7 - i) * 0.08
+      const start = (LAST_LETTER - i) * 0.08
       const u = seg(t, start, start + 0.28)
       p.opacity = 1 - u
       p.x = 0
@@ -825,7 +776,7 @@ function mountLodger(
     }
 
     poses.forEach((p, i) => {
-      const start = 0.32 + (i / 7) * 0.48
+      const start = 0.32 + (i / LAST_LETTER) * 0.48
       const u = seg(t, start, start + 0.32)
       p.opacity = u
       p.x = 0
@@ -1035,7 +986,7 @@ function mountLodger(
         `translate(${c.pinX} ${c.pinY}) rotate(${c.pinRot}) scale(${c.pinScale})`,
       )
     poses.forEach((p, i) => {
-      const cx = LETTERS[i].cx
+      const cx = logoLetters[i].x + 12
       const el = parts.letters[i]
 
       if (!el) return

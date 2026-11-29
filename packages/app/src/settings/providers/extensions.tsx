@@ -18,7 +18,7 @@ import { Switch } from "@opencode/ui/switch"
 import { Tabs } from "@opencode/ui/tabs"
 import { TruncatedText } from "@opencode/ui/truncated-text"
 import { useLanguage } from "@/runtime/i18n/language"
-import { useData } from "@/runtime/server/current"
+import { useData, useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
 import { ServerConnection } from "@/runtime/server/registry"
 import { formatServerError } from "@/runtime/server/errors"
@@ -29,6 +29,8 @@ import { DialogMcp } from "@/providers/connect/mcp-dialog"
 import { ExtensionPlugins } from "@/runtime/plugin/extension-plugins"
 import { ExternalLink } from "@/runtime/platform/external-link"
 import { usePlatform } from "@/runtime/platform/platform"
+import { FarCyseHostStatus } from "@/farcyse/host"
+import { useFarCyseSetup } from "@/farcyse/open-setup"
 import { SettingsList } from "@/settings/list"
 import { createExtensionLoad, ExtensionLoadFailed } from "@/settings/extension-load"
 import type { SettingsView } from "@/settings/surface"
@@ -62,6 +64,8 @@ export const SettingsExtensions: Component<{
   const data = useData()
   const dialog = useDialog()
   const platform = usePlatform()
+  const server = useServer()
+  const openSetup = platform.platform === "web" ? useFarCyseSetup() : undefined
   // MCP connections are per Location, so read and toggle them where the active session runs, as the TUI does. The
   // names come from the default Location so this page lists only the servers available to all projects.
   const location = () => (props.directory ? { directory: props.directory } : data.location.default())
@@ -200,6 +204,13 @@ export const SettingsExtensions: Component<{
       </div>
 
       <div class="settings-tab-body">
+        <Show when={platform.platform === "web"}>
+          <FarCyseHostStatus
+            api={serverSdk.api}
+            directory={location().directory}
+            onSetup={(directory) => openSetup?.(server.conn, directory)}
+          />
+        </Show>
         <Tabs
           variant="pill"
           value={props.subtab ?? "mcps"}

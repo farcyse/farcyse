@@ -1,1 +1,1 @@
-export const privatePackageName = "@farcyse/cli"
+export { privatePackageName } from "@opencode/core/farcyse/npm-update"

@@ -10,6 +10,7 @@ export type SettingsRootTab =
   | "providers"
   | "models"
   | "extensions"
+  | "updates"
   | "servers"
   | "experimental"
   | "about"
@@ -55,6 +56,7 @@ const rootTabs: Record<SettingsRootTab, true> = {
   providers: true,
   models: true,
   extensions: true,
+  updates: true,
   servers: true,
   experimental: true,
   about: true,

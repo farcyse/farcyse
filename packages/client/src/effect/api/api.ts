@@ -47,6 +47,7 @@ import type { Vcs } from "@opencode/schema/vcs"
 import type { WebSearch } from "@opencode/schema/websearch"
 import type { UsageLimits } from "@opencode/schema/usage-limits"
 import type { Config } from "@opencode/schema/config"
+import type { FarCyse } from "@opencode/schema/farcyse"
 
 export type ServerInfoOutput = {
   readonly version: string
@@ -3070,6 +3071,66 @@ export interface ExperimentalConfigApi<E = never> {
   readonly update: ExperimentalConfigUpdateOperation<E>
 }
 
+export type ExperimentalFarcyseWorkspaceMkdirInput = { readonly parentDir: string; readonly name: string }
+export type ExperimentalFarcyseWorkspaceMkdirOutput = { readonly directory: string }
+export type ExperimentalFarcyseWorkspaceMkdirOperation<E = never> = (
+  input: ExperimentalFarcyseWorkspaceMkdirInput,
+) => Effect.Effect<ExperimentalFarcyseWorkspaceMkdirOutput, E>
+
+export type ExperimentalFarcyseSetupGetInput = { readonly directory: string }
+export type ExperimentalFarcyseSetupGetOutput = FarCyse.SetupState
+export type ExperimentalFarcyseSetupGetOperation<E = never> = (
+  input: ExperimentalFarcyseSetupGetInput,
+) => Effect.Effect<ExperimentalFarcyseSetupGetOutput, E>
+
+export type ExperimentalFarcyseInitInput = { readonly directory: string }
+export type ExperimentalFarcyseInitOutput = FarCyse.InitResult
+export type ExperimentalFarcyseInitOperation<E = never> = (
+  input: ExperimentalFarcyseInitInput,
+) => Effect.Effect<ExperimentalFarcyseInitOutput, E>
+
+export type ExperimentalFarcyseSetupSaveInput = { readonly directory: string; readonly form: FarCyse.SetupForm }
+export type ExperimentalFarcyseSetupSaveOutput = FarCyse.SetupState
+export type ExperimentalFarcyseSetupSaveOperation<E = never> = (
+  input: ExperimentalFarcyseSetupSaveInput,
+) => Effect.Effect<ExperimentalFarcyseSetupSaveOutput, E>
+
+export type ExperimentalFarcyseLightpandaDetectOutput = FarCyse.LightpandaStatus
+export type ExperimentalFarcyseLightpandaDetectOperation<E = never> = () => Effect.Effect<
+  ExperimentalFarcyseLightpandaDetectOutput,
+  E
+>
+
+export type ExperimentalFarcyseLightpandaInstallInput = { readonly runtime: "wsl" | "docker" | "native" }
+export type ExperimentalFarcyseLightpandaInstallOutput = FarCyse.LightpandaInstall
+export type ExperimentalFarcyseLightpandaInstallOperation<E = never> = (
+  input: ExperimentalFarcyseLightpandaInstallInput,
+) => Effect.Effect<ExperimentalFarcyseLightpandaInstallOutput, E>
+
+export type ExperimentalFarcyseDoctorInput = { readonly directory: string }
+export type ExperimentalFarcyseDoctorOutput = FarCyse.DoctorResult
+export type ExperimentalFarcyseDoctorOperation<E = never> = (
+  input: ExperimentalFarcyseDoctorInput,
+) => Effect.Effect<ExperimentalFarcyseDoctorOutput, E>
+
+export type ExperimentalFarcyseUpdateOutput = FarCyse.NpmUpdate
+export type ExperimentalFarcyseUpdateOperation<E = never> = () => Effect.Effect<ExperimentalFarcyseUpdateOutput, E>
+
+export interface ExperimentalFarcyseApi<E = never> {
+  readonly workspace: { readonly mkdir: ExperimentalFarcyseWorkspaceMkdirOperation<E> }
+  readonly setup: {
+    readonly get: ExperimentalFarcyseSetupGetOperation<E>
+    readonly save: ExperimentalFarcyseSetupSaveOperation<E>
+  }
+  readonly init: ExperimentalFarcyseInitOperation<E>
+  readonly lightpanda: {
+    readonly detect: ExperimentalFarcyseLightpandaDetectOperation<E>
+    readonly install: ExperimentalFarcyseLightpandaInstallOperation<E>
+  }
+  readonly doctor: ExperimentalFarcyseDoctorOperation<E>
+  readonly update: ExperimentalFarcyseUpdateOperation<E>
+}
+
 /** @deprecated Use `ExperimentalSessionStatsInput`. Removed in the next minor. */
 export type SessionStatsInput = ExperimentalSessionStatsInput
 
@@ -3318,6 +3379,7 @@ export interface AppApi<E = never> {
     readonly usage: ExperimentalUsageApi<E>
     readonly flag: ExperimentalFlagApi<E>
     readonly config: ExperimentalConfigApi<E>
+    readonly farcyse: ExperimentalFarcyseApi<E>
   }
   readonly message: MessageApi<E>
   readonly model: ModelApi<E>

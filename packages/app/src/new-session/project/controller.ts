@@ -89,6 +89,7 @@ export function createComposerProjectControls(props: { draftId: string; worktree
       server: connection,
       location: ServerConnection.key(connection) === ServerConnection.key(projectServer()) ? location().ref : undefined,
       title,
+      offerSetup: true,
       onSelect: (result) => {
         const directory = Array.isArray(result) ? result[0] : result
 

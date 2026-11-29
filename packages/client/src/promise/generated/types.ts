@@ -419,6 +419,10 @@ export type WebSearchResult = { url: string; title?: string; content?: string; t
 
 export type UsageLimitsMeter = { percent: number; limited: boolean; resetsAt: number }
 
+export type ConfigPlatformType = "ctfd" | "custom-spa-bearer" | "browser-assisted"
+
+export type ConfigPlatformAuthType = "bearer" | "cookie" | "browser"
+
 export type McpProtocol = "legacy" | "auto" | "2026-07-28"
 
 export type ConfigCompactionPercent = string
@@ -430,6 +434,35 @@ export type ConfigModelReasoning =
   | { supported: true; toggle?: boolean; effort?: Array<string>; budget?: { min?: number; max?: number } }
 
 export type ConfigShellOption = { path: string; name: string; acceptable: boolean }
+
+export type FarCyseSetupState = {
+  exists: boolean
+  form: { url: string; flagFormat: string; skill: string; lightpanda: "skip" | "wsl" | "docker" | "native" }
+}
+
+export type FarCyseInitResult = { written: Array<string>; skipped: Array<string> }
+
+export type FarCyseLightpandaStatus = {
+  installed: boolean
+  runtime?: "wsl" | "docker" | "native"
+  path?: string
+  wsl: boolean
+  docker: boolean
+  state: "already_installed" | "can_install_via_wsl" | "can_install_via_docker" | "needs_runtime_setup"
+}
+
+export type FarCyseLightpandaInstall = { runtime: "wsl" | "docker" | "native"; path?: string }
+
+export type FarCyseDoctorCheck = { name: string; ok: boolean; detail?: string; category: string }
+
+export type FarCyseDoctorSummary = { label: string; status: "OK" | "WARN" | "FAIL"; detail: string }
+
+export type FarCyseNpmUpdate = {
+  type: "npm"
+  installedVersion: string
+  latestVersion?: string
+  updateAvailable: boolean
+}
 
 export type LocationPublicRef = { directory: AbsolutePath }
 
@@ -1094,6 +1127,8 @@ export type ConfigModelCapabilities = {
   temperature?: boolean
   reasoning?: ConfigModelReasoning
 }
+
+export type FarCyseDoctorResult = { checks: Array<FarCyseDoctorCheck>; summary: Array<FarCyseDoctorSummary> }
 
 export type SessionMessageLocationSwitched = {
   id: SessionMessageID
@@ -2587,6 +2622,21 @@ export type ConfigEntry =
         $schema?: string
         shell?: string
         model?: string | { providerID: string; model: string; variant?: string }
+        model_fallbacks?: Array<string | { providerID: string; model: string; variant?: string }>
+        model_tiers?: {
+          fast?: string | { providerID: string; model: string; variant?: string }
+          standard?: string | { providerID: string; model: string; variant?: string }
+          reasoning?: string | { providerID: string; model: string; variant?: string }
+        }
+        platform?: {
+          type: ConfigPlatformType
+          base_url?: string
+          api_base?: string
+          auth_type?: ConfigPlatformAuthType
+          challenge_list_path?: string
+          submit_path?: string
+        }
+        flag_format?: string
         default_agent?: string
         update?: "disable" | "notify" | "auto"
         share?: "manual" | "auto" | "disabled"
@@ -2611,6 +2661,7 @@ export type ConfigEntry =
         agents?: {
           [x: string]: {
             model?: string | { providerID: string; model: string; variant?: string }
+            model_fallbacks?: Array<string | { providerID: string; model: string; variant?: string }>
             request?: { headers?: { [x: string]: string }; body?: { [x: string]: JsonValue } }
             system?: string
             description?: string
@@ -2897,6 +2948,7 @@ export type AgentInfo = {
   id: AgentID
   name: string
   model?: ModelRef
+  model_fallbacks?: Array<ModelRef>
   request: ProviderRequest
   system?: string
   instructions?: string | { selected: string; unselected: string }
@@ -5258,6 +5310,43 @@ export type ConfigShellsOutput = Array<ConfigShellOption>
 export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
 
 export type ExperimentalConfigUpdateOutput = void
+
+export type ExperimentalFarcyseWorkspaceMkdirInput = { readonly parentDir: string; readonly name: string }
+
+export type ExperimentalFarcyseWorkspaceMkdirOutput = { directory: string }
+
+export type ExperimentalFarcyseSetupGetInput = { readonly directory: string }
+
+export type ExperimentalFarcyseSetupGetOutput = FarCyseSetupState
+
+export type ExperimentalFarcyseInitInput = { readonly directory: string }
+
+export type ExperimentalFarcyseInitOutput = FarCyseInitResult
+
+export type ExperimentalFarcyseSetupSaveInput = {
+  readonly directory: string
+  readonly form: {
+    readonly url: string
+    readonly flagFormat: string
+    readonly skill: string
+    readonly lightpanda: "skip" | "wsl" | "docker" | "native"
+    readonly token?: string
+  }
+}
+
+export type ExperimentalFarcyseSetupSaveOutput = FarCyseSetupState
+
+export type ExperimentalFarcyseLightpandaDetectOutput = FarCyseLightpandaStatus
+
+export type ExperimentalFarcyseLightpandaInstallInput = { readonly runtime: "wsl" | "docker" | "native" }
+
+export type ExperimentalFarcyseLightpandaInstallOutput = FarCyseLightpandaInstall
+
+export type ExperimentalFarcyseDoctorInput = { readonly directory: string }
+
+export type ExperimentalFarcyseDoctorOutput = FarCyseDoctorResult
+
+export type ExperimentalFarcyseUpdateOutput = FarCyseNpmUpdate
 
 /** @deprecated Use `ExperimentalSessionStatsInput`. Removed in the next minor. */
 export type SessionStatsInput = ExperimentalSessionStatsInput

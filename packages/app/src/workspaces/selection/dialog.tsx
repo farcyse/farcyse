@@ -22,7 +22,9 @@ import { inferHomeDirectory } from "@/runtime/server/global-sync/bootstrap"
 import { useLanguage } from "@/runtime/i18n/language"
 import { ServerConnection, serverName, useServers } from "@/runtime/server/registry"
 import { pathKey } from "@/workspaces/path-key"
-import type { LocationRef } from "@opencode/client/promise"
+import type { FarCyseSetupState, LocationRef } from "@opencode/client/promise"
+import { createFarCyseRequest } from "@/farcyse/request"
+import { CreateFolderDialog } from "./create-folder"
 import {
   absoluteTreePath,
   canonicalPickerPath,
@@ -73,6 +75,8 @@ interface DirectoryPickerDialogProps {
   location?: LocationRef
   mode?: "directory" | "file"
   start?: string
+  allowCreate?: boolean
+  onSetup?: (directory: string) => void
 }
 
 export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
@@ -98,6 +102,18 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
   const treeMachine = createMemo(() => machines().tree)
   const treeView = createMemo(() => pickerTreeView(treeMachine(), policy))
   const treeRoot = createMemo(() => treeView().root)
+  const setup = createFarCyseRequest<FarCyseSetupState>()
+  const setupDirectory = createMemo(() =>
+    props.onSetup && policy.action === "directory" ? treeView().result : undefined,
+  )
+  const canCreate = () =>
+    props.allowCreate && policy.action === "directory" && !!treeRoot() && !treeView().loading && !treeView().error
+  createEffect(
+    on(setupDirectory, (directory) => {
+      setup.reset()
+      if (directory) void setup.run((signal) => sdk.api.experimental.farcyse.setup.get({ directory }, { signal }))
+    }),
+  )
   const comboboxView = createMemo(() => pickerComboboxView(machines().combobox))
   const loads = createPriorityTaskQueue<PickerNode[]>(3)
   const treeTimers = new Set<ReturnType<typeof setTimeout>>()
@@ -434,6 +450,20 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
     dispatchTree({ type: "navigate", ...navigation(path) })
 
     if (untrack(machines).tree !== previous) dispatchCombobox({ type: "cleared" })
+  }
+
+  function createFolder() {
+    const parentDir = treeRoot()
+    if (!canCreate()) return
+    void dialog.push(() => (
+      <CreateFolderDialog
+        api={sdk.api.experimental.farcyse}
+        parentDir={parentDir}
+        onCreated={(directory) => {
+          if (!dialog.closing) navigate(directory)
+        }}
+      />
+    ))
   }
 
   function resolve() {
@@ -849,6 +879,20 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
             </Show>
           </div>
         </div>
+        <Show when={props.allowCreate && policy.action === "directory"}>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button variant="neutral" icon="plus" disabled={!canCreate()} onClick={createFolder}>
+              {language.t("farcyse.folder.new")}
+            </Button>
+            <Show when={setup.view().result?.exists === false && setupDirectory()} keyed>
+              {(directory) => (
+                <Button variant="neutral" onClick={() => props.onSetup?.(directory)}>
+                  {language.t("farcyse.setup.open")}
+                </Button>
+              )}
+            </Show>
+          </div>
+        </Show>
       </DialogBody>
       <DialogFooter>
         <Button variant="neutral" onClick={() => dialog.close()}>

@@ -497,6 +497,7 @@ function findMatchingPaths(root: string, query: string, type: string | null) {
 type DialogStoryRuntimeOptions = {
   servers?: ServerConnection.Any[]
   platform?: Platform
+  fetch?: typeof globalThis.fetch
   /** Replaces fixture integrations with the same id. */
   integrations?: IntegrationInfo[]
 }
@@ -798,7 +799,7 @@ export function DialogStoryRuntime(props: ParentProps<DialogStoryRuntimeOptions>
     restart: async () => {},
     notify: async () => {},
     storage: createMemoryStorage(),
-    fetch: createStoryFetch(props.integrations),
+    fetch: props.fetch ?? createStoryFetch(props.integrations),
   }
 
   const client = new QueryClient({
