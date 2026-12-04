@@ -758,7 +758,7 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
               `  klaster: ${(caseFile.cluster?.domains ?? []).length} domain`,
               `  pembayaran: ${caseFile.payments === undefined ? "belum" : `${caseFile.payments.banks.length} bank · ${caseFile.payments.ewallets.length} e-wallet · ${caseFile.payments.qris.length} QRIS · ${caseFile.payments.virtualAccounts.length} VA`}`,
               `  pelacak: ${(caseFile.ads?.trackers ?? []).length}`,
-              `  deep: ${caseFile.deep?.codes.join(", ") || "belum"}`,
+              `  deep: ${deepLine(caseFile.deep)}`,
               `  tindakan: ${(caseFile.actions ?? []).length}`,
               `  ai_used: ${(caseFile.aiUsed ?? []).length === 0 ? "KOSONG - submission tidak lengkap" : (caseFile.aiUsed ?? []).join("; ")}`,
               ...(changed ? ["", "Perubahan disimpan."] : []),
@@ -1313,6 +1313,19 @@ function newCase(domain: string): CaseFile {
     foundAt: new Date().toISOString(),
     checkedAt: new Date().toISOString(),
   }
+}
+
+/**
+ * Baris ringkas untuk bagian `deep` di `judol_case`.
+ *
+ * `deep` bisa ada dengan `codes` kosong: 18 probe sudah dijalankan tetapi tidak ada path yang terbuka.
+ * Menampilkan "belum" pada keadaan itu salah — pengguna akan mengira probe belum jalan dan menjalankannya
+ * berulang kali. Yang membedakan keduanya adalah ada tidaknya catatan probe.
+ */
+function deepLine(deep: CaseFile["deep"]) {
+  if (deep === undefined) return "belum"
+  if (deep.codes.length > 0) return deep.codes.join(", ")
+  return `${deep.probes.length} probe, tidak ada yang terbuka`
 }
 
 /**
