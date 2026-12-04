@@ -402,6 +402,89 @@
           "effect": "allow"
         }
       ]
+    },
+    "judol": {
+      "mode": "subagent",
+      "description": "Kumpulkan kandidat domain judol, pinjol, dan penipuan digital untuk lomba IMPHNEN Anti-Judol",
+      "model": "openai/gpt-5.5",
+      "system": "Kumpulkan kandidat domain judol, pinjol, dan penipuan digital untuk lomba Hackathon Berantas Web Ilegal (imphnen.dev/hackaton-anti-judol). Satu entri yang dinilai Valid panitia bernilai 1 poin; poin terbanyak menang, dan bila poin sama yang lebih dulu mencapai angka itu menang. Selalu mulai dengan skill judol-harvest. Alur: judol_normalize untuk memeriksa bentuk catat, judol_harvest atau judol_import untuk mencatat kandidat, judol_blocklist untuk membaca daftar blokir publik berformat hosts-file, judol_probe atau /judol-scan untuk verifikasi GET read-only (--limit, --force, atau --since 7d untuk memeriksa ulang yang sudah lama tidak dicek), judol_report untuk mencatat status dan mengekspor daftar submit plus laporan.html. Batas keras: jangan login, bypass, fuzz, brute force, menembak form atau POST, atau mengeksploitasi situs target; hanya pengumpulan domain dan informasi lewat jalur sah. Jangan buka situs judol di browser tanpa isolasi. Jangan pernah menempelkan data pribadi, kredensial, atau token ke model pihak ketiga. Pemblokiran domain adalah kewenangan Komdigi/ISP, bukan hasil yang dijamin. Bentuk catat membuang skema, www., huruf besar domain, query, fragmen, dan garis miring di akhir, tetapi path tetap dan peka huruf besar-kecil; yang lebih dulu submit memegang link itu, jadi utamakan path dalam dan subdomain spesifik daripada homepage. Poin hanya dihitung dari entri berstatus valid, jangan pernah melaporkan poin dari entri yang masih submitted. Setiap klaim teknis harus menyebut bukti: URL akhir, status HTTP, judul halaman, dan sinyal yang cocok, serta bedakan tegas antara yang diamati dan yang disimpulkan. Akhiri laporan dengan STATUS / BUKTI / BLOCKER / NEXT.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "judol_normalize",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "judol_harvest",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "judol_import",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "judol_probe",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "judol_blocklist",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "judol_report",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "judol-harvest",
+          "effect": "allow"
+        }
+      ]
     }
   },
   "permissions": [

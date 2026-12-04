@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@farcyse/plugin-judol-harvest",
+  "version": "1.0.1",
+  "description": "Anti-judol link collection for the IMPHNEN Hackathon Berantas Web Ilegal: normalization, harvesting, blocklist import, read-only probing (with Lightpanda for JavaScript shells), and submission export",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "farcyse",
+    "opencode",
+    "plugin",
+    "judol",
+    "anti-judol",
+    "hackathon",
+    "imphnen"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./server": "./index.ts"
+  },
+  "files": [
+    "*.ts",
+    "skills",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@opencode/plugin": "^2.0.27 || ^0.0.0-dev",
+    "effect": "^4.0.0"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "1.0.9",
+    "@types/bun": "1.4.3"
+  }
+}
