@@ -129,6 +129,10 @@ function visibleText(html: string) {
  * Alasannya ditemukan saat menguji halaman deposit nyata: dengan jendela tiga baris, nomor milik baris
  * berikutnya ikut terbaca sebagai nomor bank sebelumnya, sehingga satu rekening BRI muncul sebagai rekening BCA.
  * Klaim PAY_BANK yang salah seperti itu persis yang dikoreksi panitia.
+ *
+ * Syarat tambahan: baris nama bank harus memuat nomor, atau baris berikutnya harus memuat nomor TANPA prosa.
+ * Tanpa syarat ini, paragraf promosi ("Total jackpot 999999999 rupiah") di halaman yang sama dengan tombol
+ * berkelas `btn` menghasilkan rekening BRI palsu — persis kesalahan yang muncul saat diuji pada HTML nyata.
  */
 function extractBanks(text: string): BankAccount[] {
   const lines = text.split("\n").map((line) => line.trim())
@@ -149,17 +153,78 @@ function extractBanks(text: string): BankAccount[] {
 /**
  * Nomor rekening di baris setelah nama bank, dipakai hanya bila baris nama bank sendiri tidak memuat nomor.
  * Pencarian berhenti di baris yang menyebut bank atau e-wallet lain: nomor di sana milik metode berikutnya.
+ * Baris sumber juga harus pendek dan tanpa prosa, supaya kalimat promosi tidak terbaca sebagai rekening.
  */
 function numberOnFollowingLine(lines: readonly string[], index: number) {
   for (const line of lines.slice(index + 1, index + 3)) {
     if (line.length === 0) continue
     if (bankNames.some((entry) => entry.pattern.test(line)) || ewalletNames.some((entry) => entry.pattern.test(line)))
       return undefined
+    if (!looksLikeAccountRow(line)) return undefined
     const number = firstAccountNumber(line)
     if (number !== undefined) return number
   }
   return undefined
 }
+
+/**
+ * Apakah satu baris benar-benar baris rekening, bukan kalimat promosi.
+ *
+ * Caranya: buang nomor, label yang lazim ("No", "Rek", "a/n", nama bank), dan tanda baca. Kalau masih ada kata
+ * bermakna tersisa, baris itu prosa, bukan rekening. Aturan ini menggantikan batas jumlah kata, yang masih
+ * meloloskan "Total jackpot 999999999 rupiah" dan menghasilkan rekening BRI palsu pada HTML uji.
+ */
+function looksLikeAccountRow(line: string) {
+  const words = line
+    .replaceAll(/[0-9]/gu, " ")
+    .replaceAll(/[^\p{L}\s/]/gu, " ")
+    .split(/\s+/u)
+    .filter((word) => word.length > 0)
+  return words.every((word) => labelWords.has(word.toLowerCase()))
+}
+
+/** Label yang lazim mendampingi nomor rekening. Selain ini, baris dianggap prosa. */
+const labelWords = new Set([
+  "no",
+  "nomor",
+  "nomer",
+  "rek",
+  "rekening",
+  "account",
+  "acc",
+  "a",
+  "n",
+  "an",
+  "atas",
+  "nama",
+  "bank",
+  "va",
+  "virtual",
+  "deposit",
+  "kode",
+  "id",
+  "qris",
+  "nmid",
+  "bca",
+  "bri",
+  "bni",
+  "mandiri",
+  "bsi",
+  "cimb",
+  "permata",
+  "danamon",
+  "btn",
+  "ocbc",
+  "panin",
+  "maybank",
+  "seabank",
+  "jago",
+  "dana",
+  "ovo",
+  "gopay",
+  "shopeepay",
+  "linkaja",
+])
 
 function extractEwallets(text: string): EWallet[] {
   const lines = text.split("\n").map((line) => line.trim())
@@ -228,10 +293,14 @@ function extractVirtualAccounts(text: string): VirtualAccount[] {
  * Dua bentuk diterima: deret utuh (`7390118842`) dan berkelompok (`0021 01 004455 30 1`). Bentuk utuh wajib
  * didukung karena situs judol sering menampilkan nomor tanpa pemisah sama sekali; versi sebelumnya hanya
  * menerima bentuk berkelompok dan karena itu melewatkan rekening utama pada halaman deposit nyata.
+ *
+ * Kelompok terakhir boleh satu digit. Versi sebelumnya mewajibkan setiap kelompok minimal dua digit, sehingga
+ * `0021 01 004455 30 1` terbaca sebagai 14 digit dan satu digit terakhirnya hilang — nomor rekening yang salah
+ * satu digit tetap tampak sah, jadi kesalahan seperti ini tidak akan terlihat sampai audit.
  */
 function accountNumbers(text: string) {
   const plain = [...text.matchAll(/(?<![\p{N}])[0-9]{8,20}(?![\p{N}])/gu)].map((match) => match[0])
-  const grouped = [...text.matchAll(/(?<![\p{N}])([0-9]{2,6}(?:[ -][0-9]{2,6}){1,4})(?![\p{N}])/gu)].map((match) =>
+  const grouped = [...text.matchAll(/(?<![\p{N}])([0-9]{2,6}(?:[ -][0-9]{1,6}){1,4})(?![\p{N}])/gu)].map((match) =>
     (match[1] as string).replaceAll(/[ -]/gu, ""),
   )
   return [...new Set([...plain, ...grouped])].filter((value) => value.length >= 8 && value.length <= 20)
