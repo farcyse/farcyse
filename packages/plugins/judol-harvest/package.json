@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@farcyse/plugin-judol-harvest",
-  "version": "1.0.2",
-  "description": "Anti-judol link collection for the IMPHNEN Hackathon Berantas Web Ilegal: normalization, harvesting, blocklist import, read-only probing (with Lightpanda for JavaScript shells), and submission export",
+  "version": "2.0.0",
+  "description": "Hackathon 303 Berantas Web Ilegal di Indo (IMPHNEN): seed-domain dossiers with claims.json, a 40-item score simulator, read-only recon, cluster validation, payment-rail extraction, deep open-path probing, and a PDF writer that guarantees a text layer",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -12,7 +12,9 @@
     "judol",
     "anti-judol",
     "hackathon",
-    "imphnen"
+    "imphnen",
+    "dossier",
+    "claims"
   ],
   "publishConfig": {
     "access": "public"

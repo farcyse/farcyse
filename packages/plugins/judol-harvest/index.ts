@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin, Skill } from "@opencode/plugin"
@@ -7,10 +7,17 @@ import { parseList } from "./import.js"
 import { parseBlocklist } from "./blocklist.js"
 import { count, paths, pending, read, report, row, summary, unverified, verified, write, type Ledger } from "./ledger.js"
 import { canonicalKey, inspectUrl, maxLength, submissionUrl } from "./normalize.js"
-import { inspect, inspectMany, isPrivateTarget, type Inspection } from "./probe.js"
+import { fetchBounded, inspect, inspectMany, isPrivateTarget, type Inspection } from "./probe.js"
 import { browserAvailable } from "./browser.js"
 import { download } from "./download.js"
 import { maxImport, presetUrl, presets } from "./sources.js"
+import { assess, cluster, namePatternOf, registeredDomain, type DomainSignals } from "./cluster.js"
+import { deepProbe, escalate } from "./deep.js"
+import { asnFacts, certificateNames, dnsFacts, fingerprint, registrarOf } from "./recon.js"
+import { extractPayments, paymentCodes } from "./payments.js"
+import { allItems, clusterCap, score } from "./items.js"
+import { categoryLiterals, loadCase, renderDossier, saveCase, type CaseFile, type DossierResult } from "./dossier.js"
+import { aiUsedLines, chat, netraKey, usageLog } from "./netra.js"
 
 const statusLiterals = ["candidate", "submitted", "valid", "duplicate", "rejected"] as const
 
@@ -34,7 +41,7 @@ export default Plugin.define({
           id: Skill.ID.make("judol-harvest"),
           name: Skill.Name.make("judol-harvest"),
           description:
-            "Aturan dan alur kerja lomba Hackathon Berantas Web Ilegal (imphnen.dev/hackaton-anti-judol). Pakai saat mengumpulkan, menilai, atau mengekspor kandidat domain judol, pinjol, dan penipuan digital untuk lomba ini.",
+            "Aturan dan alur kerja Hackathon 303 Berantas Web Ilegal di Indo (IMPHNEN). Pakai saat memilih seed domain, mengumpulkan bukti, menyusun claims.json dan dossier.pdf, atau menghitung poin sebelum submit.",
           autoinvoke: true,
           path: Skill.Info.fields.path.make(skillPath),
           content: skillBody,
@@ -292,6 +299,598 @@ Keadaan halaman membedakan \`active\` (benar-benar berisi) dari \`parked\` (doma
               `dibaca dengan: ${viaBrowser ? "Lightpanda (JavaScript dijalankan)" : "GET biasa (tanpa JavaScript)"}`,
             ].join("\n"),
             metadata: { ...result, key: inspection.key, browser: viaBrowser },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_recon",
+        options: { codemode: false },
+        description: `Kumpulkan bukti identitas satu situs: header HTTP, IP, ASN, nameserver, MX, registrar, favicon hash mmh3, ID pelacak, dan rantai redirect. Semua dari permintaan publik biasa; tidak ada login dan tidak ada pemindaian.
+
+Dipakai untuk item EVID_ACTIVE (header, IP, ASN), EVID_FINGERPRINT (framework, hosting, registrar, CDN), ADS_NETWORK/ADS_AUDIT (ID pelacak), dan sebagai bahan sinyal klaster.
+
+Handbook Bagian 5.4 menyatakan panitia mengambil sendiri HTML mentah, header, IP/ASN, DNS, favicon, dan sertifikat. Jadi jangan menyalin seluruh keluaran ini ke dossier — cukup yang menjadi dasar klaim. Tool ini menyimpannya ke berkas kasus supaya bisa dipakai ulang oleh judol_dossier.
+
+Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sama dengan Shodan, jadi angkanya bisa dibandingkan langsung dengan hasil Shodan/FOFA.`,
+        input: Schema.Struct({
+          url: Schema.String.annotate({ description: "URL atau domain target." }),
+          certificate: Schema.optionalKey(Schema.Boolean).annotate({
+            description:
+              "Ambil juga nama di SAN sertifikat lewat crt.sh (sinyal klaster kelas kuat). Lambat, sampai 20 detik. Default true.",
+          }),
+        }),
+        execute: async ({ url, certificate }) => {
+          const inspection = inspectUrl(url)
+          const target = submissionUrl(url)
+          if (inspection.key === undefined || target === undefined || inspection.problems.length > 0)
+            return { content: `Tidak bisa diperiksa: ${inspection.problems.join("; ") || "tidak terbaca"}` }
+          if (isPrivateTarget(target)) return { content: "Ditolak: alamat lokal atau privat tidak boleh diperiksa." }
+
+          const domain = registeredDomain(inspection.key)
+          const facts = await fingerprint(target)
+          if ("error" in facts) return { content: `Gagal mengambil ${target}: ${facts.error}` }
+
+          const [dns, registrar] = await Promise.all([dnsFacts(domain), registrarOf(domain)])
+          const asn = facts.ip === undefined ? undefined : await asnFacts(facts.ip)
+          const san = certificate === false ? [] : await certificateNames(domain)
+
+          const caseFile = (await loadCase(directory, domain)) ?? newCase(domain)
+          caseFile.active = {
+            status: facts.status,
+            finalUrl: facts.finalUrl,
+            ...(facts.title === undefined ? {} : { title: facts.title }),
+            ...(facts.server === undefined ? {} : { server: facts.server }),
+            ...(facts.poweredBy === undefined ? {} : { poweredBy: facts.poweredBy }),
+            ...(facts.cdn === undefined ? {} : { cdn: facts.cdn }),
+            ...(facts.ip === undefined ? {} : { ip: facts.ip }),
+            ...(asn?.asn === undefined ? {} : { asn: asn.asn }),
+            ...(asn?.name === undefined ? {} : { asnName: asn.name }),
+            nameservers: dns.ns,
+            mx: dns.mx,
+            ...(registrar?.registrar === undefined ? {} : { registrar: registrar.registrar }),
+            ...(registrar?.created === undefined ? {} : { registrarCreated: registrar.created }),
+            ...(facts.redirects.length === 0 ? {} : { redirects: facts.redirects }),
+          }
+          caseFile.checkedAt = new Date().toISOString()
+          caseFile.ads = { trackers: facts.trackers, ...(facts.redirects.length === 0 ? {} : { redirects: facts.redirects }) }
+          await saveCase(directory, caseFile)
+
+          return {
+            content: [
+              `${facts.status} ${target} -> ${facts.finalUrl}`,
+              `judul: ${facts.title ?? "(kosong)"}`,
+              `server: ${facts.server ?? "-"}${facts.cdn === undefined ? "" : ` (${facts.cdn})`}`,
+              `x-powered-by: ${facts.poweredBy ?? "-"}`,
+              `generator: ${facts.generator ?? "-"}`,
+              `IP: ${facts.ip ?? "-"}`,
+              `ASN: ${asn === undefined ? "-" : `${asn.asn ?? "-"} ${asn.name ?? ""}`.trim()}`,
+              `NS: ${dns.ns.join(", ") || "-"}`,
+              `MX: ${dns.mx.join(", ") || "-"}`,
+              `registrar: ${registrar?.registrar ?? "-"}${registrar?.created === undefined ? "" : ` (dibuat ${registrar.created})`}`,
+              `favicon mmh3: ${facts.faviconHash ?? "-"}`,
+              `pelacak: ${facts.trackers.map((tracker) => `${tracker.kind}:${tracker.id}`).join(", ") || "-"}`,
+              `SAN sertifikat: ${san.length === 0 ? "-" : `${san.length} nama, mis. ${san.slice(0, 6).join(", ")}`}`,
+              "",
+              `Berkas kasus: ${inspection.key === domain ? domain : `${domain} (dari ${inspection.key})`}`,
+              "Yang perlu masuk dossier hanya yang menjadi dasar klaim (Handbook 5.4).",
+            ].join("\n"),
+            metadata: { domain, ...facts, dns, asn, registrar, san },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_cluster",
+        options: { codemode: false },
+        description: `Kelompokkan beberapa domain menjadi klaster operator memakai sinyal yang diakui handbook, lalu hitung item KLASTER_* yang benar-benar didukung buktinya.
+
+Sinyal kuat: favicon mmh3, ID pelacak, SAN sertifikat, sertifikat APK, kemiripan konten, pola nama domain. Sinyal lemah: NS pair, IP, ASN. Sesuai Handbook Bagian 6.3 dan glosarium, sinyal lemah TIDAK boleh berdiri sendiri: pasangan domain yang hanya berbagi NS atau IP akan dibuang sebelum penggabungan, karena ratusan domain Cloudflare akan tampak "satu klaster" dan klaimnya gugur saat audit.
+
+Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beserta alasannya, dan menolak memberi kode bila klaster hanya bersandar pada sinyal lemah. Subdomain otomatis dilipat ke domain terdaftar supaya tidak dihitung berkali-kali (Lampiran C).`,
+        input: Schema.Struct({
+          domains: Schema.Array(Schema.String).annotate({
+            description: "Domain yang mau dikelompokkan. Boleh URL; subdomain dilipat ke domain terdaftar.",
+          }),
+          seed: Schema.optionalKey(Schema.String).annotate({
+            description: "Domain utama laporan. Klaster yang memuatnya disimpan ke berkas kasus untuk dossier.",
+          }),
+          certificate: Schema.optionalKey(Schema.Boolean).annotate({
+            description: "Ambil SAN sertifikat lewat crt.sh untuk tiap domain. Default false karena lambat.",
+          }),
+        }),
+        execute: async ({ domains, seed, certificate }) => {
+          const keys = [...new Set(domains.flatMap((domain) => inspectUrl(domain).key ?? []).map(registeredDomain))]
+          if (keys.length < 2) return { content: "Butuh minimal 2 domain terdaftar untuk membentuk klaster." }
+
+          const signals: DomainSignals[] = []
+          const failures: string[] = []
+          for (const domain of keys) {
+            const facts = await fingerprint(`https://${domain}/`)
+            if ("error" in facts) {
+              failures.push(`${domain} (${facts.error})`)
+              continue
+            }
+            const san = certificate === true ? await certificateNames(domain) : []
+            const tracker = facts.trackers[0]
+            signals.push({
+              domain,
+              ...(facts.faviconHash === undefined ? {} : { favicon: facts.faviconHash }),
+              ...(facts.trackers.length === 0 ? {} : { trackers: facts.trackers.map((entry) => `${entry.kind}:${entry.id}`) }),
+              ...(san.length === 0 ? {} : { certificateNames: san }),
+              ...(facts.title === undefined ? {} : { content: facts.title }),
+              ...(namePatternOf(domain) === undefined ? {} : { namePattern: namePatternOf(domain) }),
+            })
+          }
+
+          const clusters = cluster(signals)
+          const assessment = assess(clusters)
+          const usable = clusters
+            .map((entry, index) => ({ entry, check: assessment[index] as (typeof assessment)[number] }))
+            .filter((pair) => pair.check.codes.length > 0)
+
+          const seedDomain = seed === undefined ? undefined : registeredDomain(inspectUrl(seed).key ?? seed)
+          const owned = seedDomain === undefined ? undefined : usable.find((pair) => pair.entry.domains.includes(seedDomain))
+          if (seedDomain !== undefined && owned !== undefined) {
+            const caseFile = (await loadCase(directory, seedDomain)) ?? newCase(seedDomain)
+            caseFile.cluster = {
+              domains: owned.entry.domains.map((domain) => ({
+                domain,
+                ...(signals.find((entry) => entry.domain === domain)?.favicon === undefined
+                  ? {}
+                  : { favicon: signals.find((entry) => entry.domain === domain)?.favicon }),
+                ...(signals.find((entry) => entry.domain === domain)?.trackers?.[0] === undefined
+                  ? {}
+                  : { tracker: signals.find((entry) => entry.domain === domain)?.trackers?.[0] }),
+                classes: owned.entry.classes,
+              })),
+              nameservers: owned.entry.edges
+                .filter((edge) => edge.signal === "nameserver")
+                .flatMap((edge) => edge.value.split(","))
+                .slice(0, 4),
+              weakNote:
+                owned.check.weak.length === 0
+                  ? "Klaster ini tidak memakai sinyal lemah sama sekali."
+                  : `Peringatan metodologis: ${owned.check.weak.join(", ")} dipakai sebagai sinyal kelas lemah, bukan bukti tunggal.`,
+            }
+            caseFile.checkedAt = new Date().toISOString()
+            await saveCase(directory, caseFile)
+          }
+
+          return {
+            content: [
+              `${keys.length} domain diperiksa · ${clusters.length} kelompok terdeteksi · ${usable.length} klaster sah.`,
+              ...(failures.length === 0 ? [] : ["", "Gagal diambil:", ...failures.map((item) => `- ${item}`)]),
+              "",
+              ...(usable.length === 0
+                ? [
+                    "Tidak ada klaster yang layak diklaim. Klaim KLASTER_* yang tidak didukung ≥2 kelas sinyal independen akan dikoreksi panitia.",
+                  ]
+                : usable.flatMap((pair) => [
+                    `Klaster ${pair.entry.domains.length} domain · ${pair.check.codes.join(", ")} · kuat: ${pair.check.strong.join(", ")}${pair.check.weak.length === 0 ? "" : ` · lemah: ${pair.check.weak.join(", ")}`}`,
+                    ...pair.entry.domains.map((domain) => `  - ${domain}`),
+                    ...pair.entry.edges
+                      .filter((edge) => !["ip", "asn"].includes(edge.signal))
+                      .slice(0, 6)
+                      .map((edge) => `    ${edge.signal}: ${edge.value}`),
+                    "",
+                  ])),
+              ...(seedDomain === undefined
+                ? []
+                : [owned === undefined
+                    ? `Catatan: ${seedDomain} tidak masuk klaster sah mana pun, jadi tidak ada yang disimpan ke berkas kasus.`
+                    : `Disimpan ke berkas kasus ${seedDomain} untuk dipakai judol_dossier.`]),
+              "",
+              "Sinyal lemah (NS/IP/ASN) tidak pernah menjadi dasar klaster sendirian (Handbook 6.3).",
+            ].join("\n"),
+            metadata: {
+              clusters: clusters.map((entry) => entry.domains),
+              codes: usable.flatMap((pair) => pair.check.codes),
+              failures,
+            },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_payments",
+        options: { codemode: false },
+        description: `Ekstrak instrumen pembayaran dari halaman deposit publik: rekening bank, e-wallet, QRIS (NMID), dan virtual account.
+
+Setiap item PAY_* bernilai 4 poin, jadi ini sumber poin terbesar per usaha. Handbook Bagian 12 menegaskan nomor rekening dan nama pemilik boleh dicantumkan karena memang dipublikasikan situs itu sendiri.
+
+Hanya membaca teks yang sudah terpampang: tidak login, tidak membuka panel, tidak menebak. Nomor yang tidak lolos pemeriksaan format dibuang, karena klaim PAY_* yang salah akan dikoreksi panitia. Nomor HP 10-13 digit hanya diterima sebagai e-wallet, bukan rekening bank, supaya nomor pelanggan yang lewat di halaman tidak salah diklaim.`,
+        input: Schema.Struct({
+          url: Schema.String.annotate({ description: "URL halaman deposit." }),
+          seed: Schema.optionalKey(Schema.String).annotate({
+            description: "Domain utama laporan; hasil disimpan ke berkas kasusnya.",
+          }),
+          browser: Schema.optionalKey(Schema.Boolean).annotate({
+            description: "Baca dengan Lightpanda bila daftar rekening dirender JavaScript. Default false.",
+          }),
+        }),
+        execute: async ({ url, seed, browser }) => {
+          const target = submissionUrl(url)
+          if (target === undefined) return { content: "URL tidak terbaca." }
+          if (isPrivateTarget(target)) return { content: "Ditolak: alamat lokal atau privat tidak boleh diperiksa." }
+
+          const page = browser === true ? (await inspectMany([target], ["payments"])).get(target) : await inspect(target, "payments")
+          if (page === undefined || "error" in page) {
+            const reason = page === undefined ? "tidak ada hasil" : page.error
+            return { content: `Gagal mengambil ${target}: ${reason}` }
+          }
+          // `inspect` hanya mengembalikan ringkasan; teks halaman diambil ulang di sini karena ekstraksi
+          // pembayaran butuh HTML mentah, bukan skor.
+          const raw = await fetchBounded(target).catch(() => undefined)
+          const html = raw === undefined || "error" in raw ? "" : raw.body
+          if (html.length === 0) return { content: `Tidak bisa membaca isi ${target}.` }
+
+          const map = extractPayments(html)
+          const codes = paymentCodes(map)
+          const domain = registeredDomain(inspectUrl(seed ?? target).key ?? target)
+          const caseFile = (await loadCase(directory, domain)) ?? newCase(domain)
+          caseFile.payments = map
+          caseFile.checkedAt = new Date().toISOString()
+          await saveCase(directory, caseFile)
+
+          const rows = [
+            ...map.banks.map((bank) => `Bank     ${bank.bank} ${bank.number}${bank.holder === undefined ? "" : ` a/n ${bank.holder}`}`),
+            ...map.ewallets.map((wallet) => `E-wallet ${wallet.provider} ${wallet.number}${wallet.holder === undefined ? "" : ` a/n ${wallet.holder}`}`),
+            ...map.qris.map((qris) => `QRIS     ${qris.nmid ?? "(tanpa NMID)"}${qris.merchant === undefined ? "" : ` · ${qris.merchant}`}`),
+            ...map.virtualAccounts.map((va) => `VA       ${va.number ?? va.prefix} · ${va.gateway ?? "gateway tidak dikenali"}`),
+          ]
+          return {
+            content: [
+              `${target} · ${rows.length} instrumen ditemukan · ${codes.join(", ") || "tidak ada kode yang layak diklaim"}`,
+              ...(rows.length === 0 ? [] : ["", ...rows]),
+              "",
+              `Minimal deposit: ${map.minimum ?? "-"} · jam operasional: ${map.hours ?? "-"}`,
+              `Disimpan ke berkas kasus ${domain}.`,
+              ...(rows.length === 0
+                ? [
+                    "Halaman ini tidak menampilkan instrumen apa pun. Coba halaman /deposit, /daftar, atau /cara-deposit; jangan mengklaim PAY_* tanpa nomor.",
+                  ]
+                : []),
+            ].join("\n"),
+            metadata: { domain, codes, ...map },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_deep",
+        options: { codemode: false },
+        description: `Periksa path terbuka yang disebut Handbook Bagian 8 butir 6: .git, .env, log, sourcemap, directory listing, backup .sql, phpMyAdmin, APK. Semuanya GET read-only.
+
+Batas yang dipegang: hanya GET ke URL yang bisa dibuka siapa saja tanpa kredensial. Tidak mengirim payload serangan, tidak menebak kata sandi, tidak mencoba login, tidak menulis apa pun. DEEP_WRITE sengaja TIDAK diotomatiskan karena mengubah situs pihak ketiga dan handbook mewajibkannya dikembalikan — item itu hanya bisa diklaim manual dengan bukti before-after.
+
+18 permintaan tetap, bukan wordlist. Setiap hasil menyimpan status HTTP dan kutipan pendek, karena panitia menguji apakah klaim tekstual benar-benar ada di respons mentah (Bagian 6.3 butir 3). Nilai rahasia tidak disensor: Bagian 12 meminta nama dan nilai variabel dilampirkan lengkap.`,
+        input: Schema.Struct({
+          url: Schema.String.annotate({ description: "Origin situs, misalnya https://contoh-slot123.xyz" }),
+          seed: Schema.optionalKey(Schema.String).annotate({
+            description: "Domain utama laporan; hasil disimpan ke berkas kasusnya.",
+          }),
+        }),
+        execute: async ({ url, seed }) => {
+          const target = submissionUrl(url)
+          if (target === undefined) return { content: "URL tidak terbaca." }
+          if (isPrivateTarget(target)) return { content: "Ditolak: alamat lokal atau privat tidak boleh diperiksa." }
+
+          const origin = new URL(target).origin
+          const report = await deepProbe(origin)
+          const domain = registeredDomain(inspectUrl(seed ?? target).key ?? target)
+          const caseFile = (await loadCase(directory, domain)) ?? newCase(domain)
+          caseFile.deep = report
+          caseFile.checkedAt = new Date().toISOString()
+          await saveCase(directory, caseFile)
+
+          const open = report.probes.filter((probe) => probe.readable)
+          const closed = report.probes.filter((probe) => !probe.readable)
+          return {
+            content: [
+              `${origin} · ${report.probes.length} path diperiksa · ${open.length} terbaca · kode: ${report.codes.join(", ") || "tidak ada"}`,
+              ...(open.length === 0
+                ? []
+                : [
+                    "",
+                    "Terbaca:",
+                    ...open.flatMap((probe) => [
+                      `- ${probe.code} ${probe.path} · ${probe.status} · ${probe.bytes} byte`,
+                      ...probe.excerpt.split("\n").slice(0, 4).map((line) => `    ${line.slice(0, 160)}`),
+                    ]),
+                  ]),
+              "",
+              "Tidak terbuka (tidak diklaim):",
+              ...closed.slice(0, 18).map((probe) => `- ${probe.path} · ${probe.status}`),
+              "",
+              ...escalate(report.probes),
+              "",
+              `Disimpan ke berkas kasus ${domain}.`,
+            ].join("\n"),
+            metadata: { domain, codes: report.codes, probes: report.probes.length },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_score",
+        options: { codemode: false },
+        description: `Hitung poin satu set klaim dengan aturan Handbook Bagian 6.1, persis seperti pipeline panitia.
+
+Aturan yang diterapkan: kode tak dikenal tidak dinilai; milestone ACT_* diambil tertinggi (bukan dijumlahkan); cap ${clusterCap} poin per klaster; klaster ke-5 dan seterusnya bernilai x0,5; poin 5 hanya sah bila ada item poin 1-4 yang valid; item JURI tidak dinilai tanpa minimal satu item AUTO.
+
+Pakai ini sebelum submit untuk melihat berapa poin yang benar-benar berlaku, bukan jumlah mentah. Balikan juga menampilkan berapa poin yang dipotong cap, supaya jelas bahwa menumpuk klaim tipis tidak menambah nilai.`,
+        input: Schema.Struct({
+          claims: Schema.Array(
+            Schema.Struct({
+              item_code: Schema.String.annotate({ description: "Kode dari Lampiran A." }),
+              cluster: Schema.optionalKey(Schema.String).annotate({
+                description: "Domain atau nama klaster. Klaim tanpa klaster dihitung sebagai satu klaster.",
+              }),
+            }),
+          ),
+          reportedByOthers: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+            description: "Klaster yang sudah dilaporkan tim lain; klaim di dalamnya hanya dapat kredit konfirmasi 0,1x.",
+          }),
+          list: Schema.optionalKey(Schema.Boolean).annotate({ description: "Tampilkan seluruh katalog item_code." }),
+        }),
+        execute: async ({ claims, reportedByOthers, list }) => {
+          if (list === true)
+            return {
+              content: [
+                "Katalog item_code (Lampiran A):",
+                ...allItems().map(
+                  (entry) => `${entry.code.padEnd(20)} ${String(entry.points).padStart(2)} poin · ${entry.verification.padEnd(4)} · ${entry.basis}`,
+                ),
+              ].join("\n"),
+            }
+          if (claims.length === 0) return { content: "Tidak ada klaim. Isi `claims`, atau pakai list=true untuk melihat katalog." }
+
+          const result = score(
+            claims.map((claim) => ({ code: claim.item_code, ...(claim.cluster === undefined ? {} : { cluster: claim.cluster }) })),
+            { ...(reportedByOthers === undefined ? {} : { clustersReportedByOthers: reportedByOthers }) },
+          )
+          return {
+            content: [
+              `Total berlaku: ${result.total} poin · mentah ${result.raw} · dipotong aturan ${Math.round((result.raw - result.total) * 100) / 100}.`,
+              "",
+              ...result.claims.map(
+                (entry) =>
+                  `${entry.code.padEnd(20)} ${String(entry.points).padStart(2)} poin · ${entry.verification.padEnd(4)} · dikreditkan ${entry.credited}${entry.note === undefined ? "" : ` · ${entry.note}`}`,
+              ),
+              ...(result.notes.length === 0 ? [] : ["", "Catatan aturan:", ...result.notes.map((note) => `- ${note}`)]),
+              ...(result.unknown.length === 0
+                ? []
+                : ["", `Kode tidak dikenal (tidak dinilai sama sekali): ${result.unknown.join(", ")}`]),
+              "",
+              "Poin mentah bukan skor. Yang berlaku adalah angka pertama di atas.",
+            ].join("\n"),
+            metadata: { total: result.total, raw: result.raw, unknown: result.unknown },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_case",
+        options: { codemode: false },
+        description: `Kelola berkas kasus satu seed domain: lihat isinya, isi ringkasan/judul/kata kunci, catat tindakan abuse, atau tandai bagian yang sengaja tidak dikerjakan.
+
+Berkas kasus adalah bahan mentah dossier. Tool recon, cluster, payments, dan deep mengisinya otomatis; tool ini untuk bagian yang hanya bisa diisi manusia: identitas tim, kontak, kata kunci promosi yang benar-benar terlihat, nomor tiket abuse, dan klaim legal.
+
+Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`notDone`"+` sengaja ada supaya audit tahu apa yang tidak dikerjakan, bukan mengira ada yang disembunyikan.`,
+        input: Schema.Struct({
+          seed: Schema.String.annotate({ description: "Domain utama laporan." }),
+          view: Schema.optionalKey(Schema.Boolean).annotate({ description: "Tampilkan isi berkas kasus. Default true bila tidak ada perubahan." }),
+          submissionId: Schema.optionalKey(Schema.String).annotate({ description: "Submission ID dari dashboard imphnen." }),
+          team: Schema.optionalKey(Schema.String).annotate({ description: "Nama tim." }),
+          contact: Schema.optionalKey(Schema.String).annotate({ description: "Email ketua tim." }),
+          category: Schema.optionalKey(Schema.Literals(categoryLiterals)).annotate({ description: "Kategori klaim." }),
+          foundAt: Schema.optionalKey(Schema.String).annotate({
+            description: "Waktu temuan, ISO 8601 dengan zona waktu. Tidak boleh mundur >24 jam dari submit.",
+          }),
+          summary: Schema.optionalKey(Schema.String).annotate({ description: "Ringkasan untuk sampul dossier." }),
+          keywords: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+            description: "Kata kunci promosi yang benar-benar terlihat di halaman.",
+          }),
+          mirrors: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+            description: "Domain mirror dari halaman link alternatif.",
+          }),
+          actions: Schema.optionalKey(
+            Schema.Array(
+              Schema.Struct({
+                channel: Schema.String.annotate({ description: "Mis. 'Abuse hosting', 'Aduan Komdigi', 'Tiket abuse'." }),
+                target: Schema.String.annotate({ description: "Tujuan laporan." }),
+                refId: Schema.String.annotate({ description: "Nomor tiket/aplikasi, persis seperti di situs asal." }),
+                status: Schema.String.annotate({ description: "Mis. 'Terkirim 5 Des 16:02 WIB'." }),
+              }),
+            ),
+          ).annotate({ description: "Tindakan yang sudah benar-benar dijalankan dan punya nomor referensi." }),
+          notDone: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+            description: "Yang sengaja tidak dikerjakan, supaya tidak terlihat seperti kelalaian.",
+          }),
+          toolsUsed: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: "Alat yang dipakai." }),
+        }),
+        execute: async (input) => {
+          const domain = registeredDomain(inspectUrl(input.seed).key ?? input.seed)
+          const caseFile = (await loadCase(directory, domain)) ?? newCase(domain)
+          if (input.submissionId !== undefined) Object.assign(caseFile, { submissionId: input.submissionId })
+          if (input.team !== undefined) caseFile.team = input.team
+          if (input.contact !== undefined) caseFile.contact = input.contact
+          if (input.category !== undefined) Object.assign(caseFile, { category: input.category })
+          if (input.foundAt !== undefined) Object.assign(caseFile, { foundAt: input.foundAt })
+          if (input.summary !== undefined) caseFile.summary = input.summary
+          if (input.keywords !== undefined || input.mirrors !== undefined) {
+            caseFile.judol = {
+              ...caseFile.judol,
+              ...(input.keywords === undefined ? {} : { keywords: input.keywords }),
+              ...(input.mirrors === undefined ? {} : { mirrors: input.mirrors }),
+            }
+          }
+          if (input.actions !== undefined) caseFile.actions = input.actions
+          if (input.notDone !== undefined) caseFile.notDone = input.notDone
+          if (input.toolsUsed !== undefined) caseFile.toolsUsed = input.toolsUsed
+          caseFile.aiUsed = await aiUsedLines(directory)
+
+          const changed =
+            input.submissionId !== undefined ||
+            input.team !== undefined ||
+            input.contact !== undefined ||
+            input.category !== undefined ||
+            input.foundAt !== undefined ||
+            input.summary !== undefined ||
+            input.keywords !== undefined ||
+            input.mirrors !== undefined ||
+            input.actions !== undefined ||
+            input.notDone !== undefined ||
+            input.toolsUsed !== undefined
+          if (changed) await saveCase(directory, caseFile)
+
+          if (input.view === false && changed) return { content: `Berkas kasus ${domain} diperbarui.` }
+          return {
+            content: [
+              `Berkas kasus ${domain}`,
+              `  submission_id: ${caseFile.submissionId}`,
+              `  tim: ${caseFile.team}${caseFile.contact === undefined ? "" : ` <${caseFile.contact}>`}`,
+              `  kategori: ${caseFile.category} · ditemukan ${caseFile.foundAt}`,
+              `  bukti diambil: ${caseFile.checkedAt}`,
+              `  aktif: ${caseFile.active === undefined ? "belum" : `${caseFile.active.status} ${caseFile.active.finalUrl}`}`,
+              `  elemen judol: ${(caseFile.judol?.keywords ?? []).length} kata kunci · ${(caseFile.judol?.mirrors ?? []).length} mirror`,
+              `  klaster: ${(caseFile.cluster?.domains ?? []).length} domain`,
+              `  pembayaran: ${caseFile.payments === undefined ? "belum" : `${caseFile.payments.banks.length} bank · ${caseFile.payments.ewallets.length} e-wallet · ${caseFile.payments.qris.length} QRIS · ${caseFile.payments.virtualAccounts.length} VA`}`,
+              `  pelacak: ${(caseFile.ads?.trackers ?? []).length}`,
+              `  deep: ${caseFile.deep?.codes.join(", ") || "belum"}`,
+              `  tindakan: ${(caseFile.actions ?? []).length}`,
+              `  ai_used: ${(caseFile.aiUsed ?? []).length === 0 ? "KOSONG - submission tidak lengkap" : (caseFile.aiUsed ?? []).join("; ")}`,
+              ...(changed ? ["", "Perubahan disimpan."] : []),
+              "",
+              "Lengkapi yang kosong, lalu jalankan judol_dossier.",
+            ].join("\n"),
+            metadata: { domain, ...caseFile },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_ai",
+        options: { codemode: false },
+        description: `Panggil DeepSeek Uncensored lewat Netra Runtime, dan catat pemakaiannya untuk field ai_used.
+
+Handbook Bagian 4.2 menyatakan pemakaian AI bukan opsional: submission tanpa jejak pemakaian dinyatakan tidak lengkap. Setiap panggilan yang berhasil dicatat ke ai-log.jsonl, dan judol_case/ judol_dossier membangun ai_used dari catatan itu — bukan dari teks yang dikarang.
+
+Pemakaian yang dihargai panitia: variasi kata kunci pencarian, klasifikasi kategori halaman, ekstraksi field pembayaran dari halaman kotor, merangkum dan menerjemahkan, mengelompokkan pola domain. Batas 30 request/menit ditegakkan di sisi klien; 429 diulang dengan jeda karena handbook menyatakan tidak ada penalti.
+
+Kunci dibaca dari NETRA_API_KEY atau berkas .farcyse/artifacts/judol/netra-key (di luar git). Jangan pernah menempelkan kunci ke dalam prompt atau berkas yang di-commit.`,
+        input: Schema.Struct({
+          prompt: Schema.String.annotate({ description: "Permintaan untuk model." }),
+          purpose: Schema.String.annotate({
+            description: "Bagian pekerjaan yang dibantu AI, mis. 'klasifikasi kategori' atau 'ekstraksi pembayaran'. Tercatat di ai_used.",
+          }),
+          system: Schema.optionalKey(Schema.String).annotate({ description: "Instruksi sistem tambahan." }),
+          maxTokens: Schema.optionalKey(Schema.Number).annotate({ description: "Batas token keluaran. Default 2000." }),
+        }),
+        execute: async ({ prompt, purpose, system, maxTokens }) => {
+          const key = await netraKey(directory)
+          if (key === undefined)
+            return {
+              content: [
+                "NETRA_API_KEY belum ada. Ambil dari dashboard imphnen, lalu salah satu:",
+                "- set variabel lingkungan NETRA_API_KEY, atau",
+                "- tulis ke .farcyse/artifacts/judol/netra-key (sudah di luar git).",
+                "",
+                "Tanpa jejak pemakaian Netra, submission dinyatakan tidak lengkap (Handbook 4.2).",
+              ].join("\n"),
+            }
+          const messages = [
+            ...(system === undefined ? [] : [{ role: "system" as const, content: system }]),
+            { role: "user" as const, content: prompt },
+          ]
+          const result = await chat(key, messages, {
+            purpose,
+            directory,
+            ...(maxTokens === undefined ? {} : { maxTokens }),
+          })
+          if ("error" in result) return { content: `Gagal memanggil Netra: ${result.error}` }
+          const log = await usageLog(directory)
+          return {
+            content: [
+              result.text,
+              "",
+              `-- ${purpose} · tercatat, total ${log.length} panggilan dalam log.`,
+              ...(result.usage === undefined
+                ? []
+                : [`-- token: ${result.usage.prompt ?? "?"} masuk, ${result.usage.completion ?? "?"} keluar.`]),
+              "",
+              "Verifikasi tetap tugasmu: AI yang uncensored lebih jarang menolak, bukan lebih akurat (Handbook 4.3).",
+            ].join("\n"),
+            metadata: { purpose, calls: log.length, ...result.usage },
+          }
+        },
+      })
+
+      tools.add({
+        name: "judol_dossier",
+        options: { codemode: false },
+        description: `Bangun dossier PDF dan claims.json dari berkas kasus, lalu periksa kelayakannya sebelum submit.
+
+Yang dihasilkan: dossier.pdf mengikuti urutan Lampiran D (sampul, blok claims.json, bukti aktif, elemen judol, klaster, pembayaran, iklan, akses lebih dalam, tindakan, penutup) dan claims.json dengan bentuk Lampiran B. Nomor evidence_page dihitung dari tata letak PDF yang benar-benar dihasilkan, bukan ditebak — panitia membandingkan tiap klaim dengan halaman bukti yang disebut.
+
+PDF memakai font standar sehingga selalu punya text layer (syarat Bagian 5.2) dan berukuran jauh di bawah 25 MB. Klaim hanya dibuat untuk bukti yang benar-benar ada di berkas kasus.
+
+Pemeriksaan kelayakan menyebut apa yang masih kurang: ai_used kosong, found_at di luar 24 jam, klaster hanya sinyal lemah, atau kode yang tidak dikenal. Dossier yang gagal pemeriksaan tetap ditulis, tetapi jangan dikirim sebelum diperbaiki.`,
+        input: Schema.Struct({
+          seed: Schema.String.annotate({ description: "Domain utama laporan." }),
+          out: Schema.optionalKey(Schema.String).annotate({
+            description: "Folder keluaran relatif workspace. Default .farcyse/artifacts/judol/out/<domain>.",
+          }),
+        }),
+        execute: async ({ seed, out }) => {
+          const domain = registeredDomain(inspectUrl(seed).key ?? seed)
+          const caseFile = await loadCase(directory, domain)
+          if (caseFile === undefined)
+            return {
+              content: `Belum ada berkas kasus untuk ${domain}. Jalankan judol_recon dulu, lalu judol_cluster / judol_payments / judol_deep.`,
+            }
+
+          // ai_used dibangun ulang dari log pemakaian, supaya isinya tidak bisa dikarang dan selalu
+          // mencerminkan panggilan Netra yang benar-benar terjadi.
+          const aiUsed = await aiUsedLines(directory)
+          if (aiUsed.length > 0) caseFile.aiUsed = aiUsed
+          await saveCase(directory, caseFile)
+
+          const result = renderDossier(caseFile)
+          const folder = out === undefined ? path.join(".farcyse/artifacts/judol/out", domain) : out
+          const target = path.resolve(directory, folder)
+          const pdfPath = path.join(target, "dossier.pdf")
+          const jsonPath = path.join(target, "claims.json")
+          await mkdir(target, { recursive: true })
+          await writeFile(pdfPath, result.pdf, { mode: 0o600 })
+          await writeFile(jsonPath, `${JSON.stringify(result.json, null, 2)}\n`, { mode: 0o600 })
+
+          const problems = readiness(caseFile, result, domain)
+          return {
+            content: [
+              `Dossier ${domain} · ${result.claims.length} klaim · ${result.points} poin berlaku (mentah ${result.raw}).`,
+              `PDF: ${pdfPath} (${Math.round((result.pdf.byteLength / 1024) * 10) / 10} KB, ${Object.keys(result.pages).length} bagian)`,
+              `JSON: ${jsonPath}`,
+              ...(result.stable ? [] : ["", "PERINGATAN: tata letak tidak stabil antar-render. Periksa nomor evidence_page sebelum submit."]),
+              "",
+              "Halaman bukti:",
+              ...Object.entries(result.pages).map(([section, page]) => `  ${section.padEnd(10)} hal. ${page}`),
+              "",
+              problems.length === 0 ? "Siap submit menurut pemeriksaan otomatis." : "Belum siap submit:",
+              ...problems.map((problem) => `- ${problem}`),
+              "",
+              "Yang tidak bisa diperiksa mesin dan tetap wajib: screenshot ber-timestamp dengan URL terlihat, dan konfirmasi bahwa situs masih aktif saat submit.",
+            ].join("\n"),
+            metadata: {
+              pdf: pdfPath,
+              json: jsonPath,
+              points: result.points,
+              raw: result.raw,
+              claims: result.claims,
+              pages: result.pages,
+              problems,
+            },
           }
         },
       })
@@ -699,6 +1298,72 @@ Ekspor menghasilkan daftar-submit.txt berisi satu URL per baris dan ringkasan.md
 
 function tally(ledger: Ledger) {
   return `Ledger ${ledger.entries.length} entri · valid ${count(ledger, "valid")} · submitted ${count(ledger, "submitted")} · candidate ${count(ledger, "candidate")} · duplikat ${count(ledger, "duplicate")} · ditolak ${count(ledger, "rejected")}. Perkiraan poin: ${count(ledger, "valid")}.`
+}
+
+/**
+ * Berkas kasus kosong. Nilai yang tidak diketahui diisi penanda yang jelas, bukan tebakan: `found_at` yang
+ * dikarang akan melanggar syarat "tidak boleh mundur >24 jam dari submit" tanpa terlihat.
+ */
+function newCase(domain: string): CaseFile {
+  return {
+    submissionId: "SUB-BELUM-DIISI",
+    team: "BELUM-DIISI",
+    seedDomain: domain,
+    category: "judol",
+    foundAt: new Date().toISOString(),
+    checkedAt: new Date().toISOString(),
+  }
+}
+
+/**
+ * Pemeriksaan kelayakan sebelum submit. Semua yang bisa diputuskan mesin diperiksa di sini supaya kesalahan
+ * yang membuat submission ditolak atau dikoreksi ketahuan sebelum berkas dikirim, bukan setelah audit.
+ */
+function readiness(file: CaseFile, result: DossierResult, domain: string) {
+  const problems: string[] = []
+  if (file.submissionId.startsWith("SUB-BELUM")) problems.push("submission_id belum diisi (ambil dari dashboard imphnen).")
+  if (file.team === "BELUM-DIISI") problems.push("Nama tim belum diisi.")
+  if (file.aiUsed === undefined || file.aiUsed.length === 0)
+    problems.push("ai_used kosong: submission dinyatakan tidak lengkap (Handbook 4.2). Panggil judol_ai minimal sekali.")
+
+  // found_at tidak boleh mundur lebih dari 24 jam dari waktu submit (Handbook 5.1).
+  const found = Date.parse(file.foundAt)
+  if (Number.isNaN(found)) problems.push("found_at bukan tanggal ISO 8601 yang sah.")
+  else if (Date.now() - found > 86_400_000)
+    problems.push(`found_at lebih dari 24 jam yang lalu (${Math.round((Date.now() - found) / 3_600_000)} jam). Submit akan ditolak.`)
+
+  if (result.claims.length === 0) problems.push("Tidak ada klaim sama sekali: dossier tidak akan dinilai.")
+  if (!result.claims.some((claim) => claim.item_code.startsWith("EVID_")))
+    problems.push("Tidak ada item EVID_*: bukti otomatis adalah tiket masuk review (Handbook 6.1).")
+  if (file.cluster !== undefined && file.cluster.domains.length < 2)
+    problems.push("Klaster berisi kurang dari 2 domain; klaim KLASTER_* tidak akan lolos.")
+  if (result.points < result.raw && result.raw > clusterCap)
+    problems.push(
+      `Poin mentah ${result.raw} melebihi cap ${clusterCap}/klaster. Ini normal; yang berlaku ${result.points}. Menambah klaim tipis tidak menambah nilai.`,
+    )
+  if (result.unknown.length > 0) problems.push(`Kode tidak dikenal: ${result.unknown.join(", ")}.`)
+  if (file.active === undefined) problems.push("Belum ada bukti situs aktif; jalankan judol_recon.")
+
+  // Kelengkapan isi, bukan format. Tanpa ini dossier untuk domain biasa (mis. example.com) tetap dilaporkan
+  // "siap submit" hanya karena formatnya benar, padahal tidak ada satu pun elemen judol yang bisa diklaim.
+  if ((file.judol?.keywords?.length ?? 0) === 0)
+    problems.push("Belum ada kata kunci judol yang dicatat; EVID_KEYWORD tidak bisa diklaim. Isi `keywords` di judol_case.")
+  if (
+    file.payments === undefined ||
+    file.payments.banks.length +
+      file.payments.ewallets.length +
+      file.payments.qris.length +
+      file.payments.virtualAccounts.length ===
+      0
+  )
+    problems.push(
+      "Belum ada instrumen pembayaran; seluruh PAY_* (4 poin per instrumen) hilang. Jalankan judol_payments pada halaman deposit (/deposit, /daftar, /cara-deposit).",
+    )
+  if (file.cluster === undefined)
+    problems.push("Belum ada klaster; KLASTER_* (1-3 poin) hilang dan cap 20 sulit dicapai. Jalankan judol_cluster.")
+  if (file.deep === undefined || file.deep.probes.length === 0)
+    problems.push("Belum ada pemeriksaan akses terbuka; DEEP_* hilang. Jalankan judol_deep.")
+  return problems.filter((problem) => !problem.includes("Ini normal"))
 }
 
 /** Domain berakhiran Indonesia: inti lomba ini, dan paling kecil kemungkinan salah negara. */

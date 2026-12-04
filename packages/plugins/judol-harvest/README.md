@@ -1,10 +1,10 @@
 # Judol Harvest
 
-Plugin OpenCode/FarCyse untuk lomba **Hackathon Berantas Web Ilegal** ([imphnen.dev/hackaton-anti-judol](https://imphnen.dev/hackaton-anti-judol)).
+Plugin OpenCode/FarCyse untuk **Hackathon 303 "Berantas Web Ilegal di Indo"** (IMPHNEN).
 
-Lomba ini bukan lomba ngoding. Setiap entri yang dinilai **Valid** panitia bernilai **1 poin**, dinilai manual, dan duplikat dihitung dari **bentuk catat** yang dinormalisasi. Jadi yang menentukan menang adalah panjang dan kebersihan daftar kandidat, bukan kerumitan pipeline.
+Lomba ini bukan lomba menghitung link. Satu submission = **satu seed domain** + `claims.json` + **satu** `dossier.pdf`. Yang dinilai adalah kualitas bukti di dossier itu: skala 1–5 per item, **cap 20 poin per klaster**, maksimal 4 klaster dihitung penuh. Jadi menumpuk klaim tipis tidak menambah nilai — kedalaman yang menang.
 
-Plugin ini membantu tiga hal: menormalkan URL sesuai aturan panitia, mengumpulkan kandidat dari daftar blokir publik, dan memeriksa apakah kandidat masih hidup — semuanya read-only.
+Plugin ini menggarap satu seed domain sampai siap submit: ambil bukti identitas, validasi klaster, ekstrak instrumen pembayaran, periksa path terbuka, susun `claims.json` + `dossier.pdf`, lalu periksa kelayakannya sebelum dikirim. Semuanya read-only.
 
 ## Pasang
 
@@ -12,20 +12,35 @@ Plugin ini membantu tiga hal: menormalkan URL sesuai aturan panitia, mengumpulka
 farcyse plugin add @farcyse/plugin-judol-harvest
 ```
 
-Plugin ini membawa skill `judol-harvest` yang berisi aturan lomba dan tabel bentuk catat, jadi aturan ikut terpasang bersama plugin.
+Plugin ini membawa skill `judol-harvest` yang berisi aturan lomba lengkap: katalog `item_code`, aturan cap, sinyal klaster kuat vs lemah, dan disiplin submit.
 
 ## Yang disediakan
 
-### Tool
+### Tool inti (alur dossier)
 
 | Tool | Kegunaan |
 | --- | --- |
-| `judol_normalize` | Normalisasi dan validasi URL memakai aturan bentuk catat panitia. Deteksi duplikat terhadap ledger lokal. |
+| `judol_recon` | Header HTTP, IP, ASN, NS, MX, registrar, favicon mmh3, ID pelacak, rantai redirect, SAN sertifikat. Mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`. |
+| `judol_cluster` | Kelompokkan domain memakai sinyal yang diakui handbook, lalu hitung `KLASTER_*` yang benar-benar didukung. |
+| `judol_payments` | Ekstrak rekening bank, e-wallet, QRIS/NMID, dan virtual account dari halaman deposit publik (`PAY_*`, 4 poin per instrumen). |
+| `judol_deep` | 18 probe GET tetap ke path terbuka: `.git`, `.env`, log, sourcemap, directory listing, backup `.sql`, phpMyAdmin, APK. |
+| `judol_score` | Simulasi skor panitia: cap 20/klaster, ×0,5 untuk klaster ke-5+, poin 5 butuh penyangga, JURI butuh AUTO, `ACT_*` diambil tertinggi. |
+| `judol_case` | Isi bagian yang hanya bisa diisi manusia: submission ID, tim, `found_at`, kata kunci, nomor tiket abuse, `notDone`. |
+| `judol_ai` | Panggil DeepSeek Uncensored via Netra, dan catat pemakaiannya untuk `ai_used` (wajib, Bagian 4.2). |
+| `judol_dossier` | Hasilkan `dossier.pdf` + `claims.json`, dengan `evidence_page` dihitung dari tata letak PDF sebenarnya. |
+
+### Tool penyaring kandidat
+
+| Tool | Kegunaan |
+| --- | --- |
+| `judol_normalize` | Normalisasi dan validasi URL memakai aturan bentuk catat panitia. |
 | `judol_harvest` | Catat URL kandidat ke ledger, dengan normalisasi dan dedup. |
 | `judol_import` | Impor daftar dari file teks, CSV, atau hosts-file. |
 | `judol_blocklist` | Baca daftar blokir publik (TrustPositif/Komdigi, hosts-file, daftar domain). |
 | `judol_probe` | Periksa satu halaman: status HTTP, judul, keadaan halaman, skor indikasi judol, bahasa. |
-| `judol_report` | Tandai status, ekspor `daftar-submit.txt`, ringkasan, dan `laporan.html`. |
+| `judol_report` | Tandai status, ekspor daftar kandidat dan ringkasan. |
+
+Ledger di tool penyaring adalah alat **memilih seed**, bukan bentuk submission. Jumlah entri `valid` di ledger bukan poin lomba.
 
 ### Command
 
@@ -38,24 +53,43 @@ Plugin ini membawa skill `judol-harvest` yang berisi aturan lomba dan tabel bent
 /judol-import daftar.txt    # impor dari file
 ```
 
+## Dossier: kenapa nomor halaman dihitung, bukan ditebak
+
+Panitia mencocokkan setiap `item_code` dengan `evidence_page` yang dirujuk, lalu mengambil ulang domainnya sendiri (Bagian 6.3). Nomor yang meleset satu halaman membuat klaim itu tidak terbukti.
+
+Karena itu `judol_dossier` menyusun tata letak PDF lebih dulu, mencatat di halaman mana setiap bagian benar-benar mendarat, lalu menulis `claims.json` dari hasil itu. Karena blok `claims.json` di halaman 2 bergantung pada nomor halaman dan nomor halaman bergantung pada isi blok itu, dokumen dirender **dua kali**; `stable` bernilai `true` bila kedua lintas menghasilkan tata letak identik.
+
+Setiap bagian bukti mencetak kode `item_code`-nya di bawah judul, sehingga pemeriksa bisa mencocokkan klaim dengan halaman tanpa menebak.
+
+PDF ditulis oleh penulis PDF minimal di `pdf.ts` memakai font standar Helvetica/Courier. Ini menjamin **text layer** (syarat Bagian 5.2) tanpa menyematkan berkas font, dan ukurannya jauh di bawah batas 25 MB.
+
+## Sinyal klaster: kuat vs lemah
+
+Aturan yang paling sering menggugurkan klaim. Bagian 6.3 butir 4 menguji independensi sinyal, dan sinyal lemah tidak diterima sebagai bukti tunggal.
+
+- **Kuat:** favicon mmh3, ID pelacak, SAN sertifikat, sertifikat APK, kemiripan konten, pola nama domain.
+- **Lemah:** NS pair, IP, ASN.
+
+Dua domain yang hanya berbagi NS Cloudflare atau satu IP **bukan** klaster, dan dua sinyal lemah tidak saling menguatkan. `judol_cluster` menolak membentuk klaster yang tidak punya minimal satu sinyal kuat. Subdomain dilipat ke domain terdaftar sebelum dihitung.
+
 ## Kenapa ada pemeriksaan "keadaan halaman"
 
-Pengukuran nyata pada sampel daftar blokir publik menunjukkan banyak domain menjawab HTTP 200 tetapi isinya bukan situs judol aktif:
+Banyak domain dalam daftar blokir menjawab HTTP 200 tetapi isinya bukan situs judol aktif:
 
 | Keadaan | Arti |
 | --- | --- |
-| `active` | Halaman berisi konten nyata. Hanya ini yang layak submit. |
-| `parked` | Halaman parkir (domain dijual, GoDaddy/Afternic/Sedo). 0 poin. |
-| `blocked` | Blokir wilayah atau access denied. 0 poin. |
+| `active` | Halaman berisi konten nyata. Hanya ini yang layak jadi seed. |
+| `parked` | Halaman parkir (domain dijual, GoDaddy/Afternic/Sedo). |
+| `blocked` | Blokir wilayah atau access denied. |
 | `empty` | Cangkang kosong; isi dirender lewat JavaScript. Bisa dibaca ulang dengan Lightpanda. |
 
-Tanpa pembedaan ini, daftar submit akan penuh link 0 poin dan menghabiskan jatah submit. Pada pengukuran, `svip903.com`, `008a129.com`, dan `cambodiacasinoguide.com` semuanya HTTP 200 tetapi ternyata halaman parkir.
+Pada pengukuran, `svip903.com`, `008a129.com`, dan `cambodiacasinoguide.com` semuanya HTTP 200 tetapi ternyata halaman parkir. Massal me-report domain seperti ini berujung `[KOREKSI] −2` per domain.
 
 ## Lightpanda
 
 Lightpanda dipakai untuk satu hal: halaman yang GET biasa hanya lihat sebagai cangkang kosong. Ini jalur kedua, bukan pengganti GET biasa.
 
-Pada sampel 200 domain, 44 halaman adalah cangkang kosong menurut GET biasa, dan Lightpanda memulihkan **24 dari 44 (55%)** — 18 jadi aktif, 6 ternyata parkir/blokir, 1 tetap gagal. GET biasa sudah benar untuk 80% sisanya dengan biaya jauh lebih murah (0,3 detik vs 1,5–2,5 detik per halaman). Karena itu Lightpanda hanya dipanggil untuk cangkang kosong, kecuali `--browser` memaksa.
+Pada sampel 200 domain, 44 halaman adalah cangkang kosong menurut GET biasa, dan Lightpanda memulihkan **24 dari 44 (55%)** — 18 jadi aktif, 6 ternyata parkir/blokir, 1 tetap gagal. GET biasa sudah benar untuk 80% sisanya dengan biaya jauh lebih murah (0,3 detik vs 1,5–2,5 detik per halaman).
 
 Lightpanda tidak punya binary Windows. Di Windows, plugin memanggil binary Linux di dalam WSL:
 
@@ -76,10 +110,11 @@ Telemetry Lightpanda dimatikan otomatis (`LIGHTPANDA_DISABLE_TELEMETRY=true`), k
 
 ## Batas keras
 
-- Hanya GET read-only. Tanpa login, tanpa POST, tanpa fuzz, tanpa brute force, tanpa bypass, tanpa eksploitasi.
-- Tidak ada submit otomatis ke form lomba. Submit tetap manual oleh manusia.
-- Tidak ada crawler yang menembak situs judol. Yang diperiksa hanya URL yang sudah ada di daftar.
-- Skor indikasi hanyalah alat bantu prioritas, bukan penilaian panitia.
+- Hanya GET read-only. Tanpa login, tanpa POST ke target, tanpa fuzz/wordlist, tanpa brute force, tanpa bypass, tanpa SQLi/RCE.
+- `DEEP_WRITE` **tidak diotomatiskan**: mengubah situs pihak ketiga di luar batas, dan handbook mewajibkannya dikembalikan. Klaim itu hanya manual, dengan bukti before-after.
+- Tidak ada submit otomatis ke dashboard lomba. Submit tetap manual oleh manusia.
+- Tidak ada crawler yang menembak situs judol. Yang diperiksa hanya URL yang sudah ada di daftar atau seed yang dipilih.
+- AI tidak menentukan skor. `judol_ai` mencatat setiap panggilan supaya `ai_used` jujur; verifikasi tetap manual.
 
 ## Status data
 

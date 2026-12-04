@@ -1,113 +1,103 @@
 ---
 name: judol-harvest
-description: Aturan dan alur kerja lomba Hackathon Berantas Web Ilegal (imphnen.dev/hackaton-anti-judol). Pakai saat mengumpulkan, menilai, atau mengekspor kandidat domain judol, pinjol, dan penipuan digital untuk lomba ini.
+description: Aturan dan alur kerja Hackathon 303 "Berantas Web Ilegal di Indo" (IMPHNEN). Pakai saat memilih seed domain, mengumpulkan bukti, menyusun claims.json dan dossier.pdf, atau menghitung poin sebelum submit.
 ---
 
-# Panen Kandidat Web Ilegal (IMPHNEN Anti-Judol)
+# Dossier Web Ilegal (Hackathon 303)
 
 ## Apa yang sebenarnya dilombakan
 
-Bukan lomba ngoding. Ini lomba mengumpulkan link: setiap entri yang dinilai **Valid** oleh panitia bernilai **1 poin**, dan tim dengan poin terbanyak menang. Tidak ada cek otomatis; panitia membuka dan menilai satu per satu.
+Bukan lomba menghitung link. Satu submission = **satu seed domain** + `claims.json` + **satu** `dossier.pdf`. Yang dinilai adalah **kualitas bukti pada dossier itu**, bukan panjang daftar domain.
 
-Konsekuensinya: volume yang lolos verifikasi lebih berharga daripada kecanggihan tooling. Jangan bangun pipeline besar; bangun daftar kandidat yang panjang dan bersih.
+Skala 1-5 per item, dengan **cap 20 poin per klaster**. Artinya: satu klaster yang digarap dalam (bukti aktif, klaster sah, pembayaran, akses terbuka, tindakan) mengalahkan sepuluh klaster yang masing-masing hanya punya dua klaim tipis. Menumpuk klaim di atas cap tidak menambah nilai sama sekali.
+
+Konsekuensi kerja: pilih sedikit seed, garap sampai bukti tidak bisa dibantah, lalu submit. Jangan menyebar tipis.
 
 ## Batas keras
 
-- Hanya pengumpulan domain dan informasi lewat jalur sah. **Jangan** login, bypass, fuzz, brute force, eksploitasi, atau menembak form/POST ke situs target. Itu melanggar aturan panitia dan hukum.
-- Jangan buka situs judol di browser pribadi tanpa isolasi. Pakai `judol_probe` (GET read-only, tanpa cookie, tanpa eksekusi JS) atau `kali_tmux`.
-- Pemblokiran domain adalah kewenangan Komdigi/ISP. Jangan menjanjikan situs akan mati.
-- Jangan pernah menempelkan data pribadi, kredensial, atau token ke model "uncensored" pihak ketiga.
+- Hanya pengumpulan lewat jalur sah: **GET read-only** ke halaman yang terbuka untuk publik. Tanpa login, tanpa bypass, tanpa fuzz/wordlist, tanpa brute force, tanpa SQLi/RCE, tanpa POST ke form target.
+- **Jangan pernah** memalsukan bukti. Mengedit DOM lewat DevTools lalu memotretnya adalah diskualifikasi (Bagian 9.1). Screenshot harus menampilkan URL dan waktu, apa adanya.
+- Jangan memakai ulang screenshot yang sama untuk domain berbeda. Pemeriksaan silang antar-submission mendeteksi itu (Bagian 6.3 butir 5).
+- Jangan massal me-report domain mati/parkir/bukan judol. Setiap `[KOREKSI]` bernilai −2, dan tiga kali berujung `[DQ]`.
+- Jangan membagikan API key Netra ke siapa pun, dan jangan melobi juri.
+- `DEEP_WRITE` **tidak diotomatiskan** oleh tool ini: mengubah situs pihak ketiga di luar batas, dan handbook mewajibkannya dikembalikan. Kalau diklaim, itu manual dengan bukti before-after.
 
-## Aturan bentuk catat (penentu duplikat)
+## Aturan skor (Bagian 6.1)
 
-Panitia membuang: skema `http`/`https`, awalan `www.`, huruf besar di nama domain, query setelah `?`, fragmen setelah `#`, dan garis miring di akhir.
-
-Yang **tetap** dihitung: path, dan path **peka huruf besar-kecil**.
-
-| Ditulis | Bentuk catat |
+| Aturan | Arti praktis |
 | --- | --- |
-| `https://www.TokoBudi.id/tokobudi.id` | `tokobudi.id/tokobudi.id` |
-| `tokobudi.id` | `tokobudi.id` |
-| `http://TOKOBUDI.id/?utm=ig#promo` | `tokobudi.id` |
-| `tokobudi.id/produk` | `tokobudi.id/produk` |
-| `blog.tokobudi.id` | `blog.tokobudi.id` |
+| Cap 20 poin per klaster | Total seluruh klaim satu klaster dipotong di 20. Kejar kedalaman, bukan tumpukan. |
+| Maks 4 klaster penuh | Klaster ke-5 dan seterusnya bernilai **×0,5**. |
+| Poin 5 butuh penyangga | Item poin 5 hanya sah bila submission punya minimal satu item poin 1-4 yang valid. |
+| JURI butuh AUTO | Item berlabel JURI tidak dinilai tanpa minimal satu item AUTO yang valid. |
+| `ACT_*` diambil tertinggi | Milestone tindakan **tidak dijumlahkan**; hanya yang tertinggi dihitung. |
+| Duplikat bukan nol | Pelapor kedua klaster yang sama dapat kredit konfirmasi 0,1×, maksimal 5 poin. |
+| Atribusi dipisah | `KLASTER_*` untuk pelapor pertama klaster; `KLASTER_DOSSIER`, `KLASTER_10`, `PAY_*`, `ACT_*` untuk paket bukti terbaik. |
 
-Yang lebih dulu submit memegang link itu. Submit berikutnya dari tim mana pun, termasuk timmu sendiri, langsung **Duplikat = 0 poin**. Karena itu: utamakan **path dalam, subdomain spesifik, dan halaman promo** daripada homepage yang gampang ditebak.
+Pakai `judol_score` sebelum submit. Angka yang berlaku adalah **total setelah aturan**, bukan jumlah mentah. Kalau total mentah 61 tapi yang berlaku 20, itu normal — bukan alasan menambah klaim.
 
-Entri **Ditolak** melepas link, jadi bisa disubmit ulang. Entri **Duplikat** tidak hidup lagi dengan sendirinya.
+## Katalog item_code
+
+Gunakan kode **persis** seperti tertulis. Kode yang tidak dikenali tidak dinilai sama sekali. Lihat katalog lengkap dengan `judol_score list=true`.
+
+- **Bukti dasar (AUTO):** `EVID_BASIC` 1, `EVID_ACTIVE` 1, `EVID_KEYWORD` 1, `EVID_FINGERPRINT` 1, `LINK_ALT` 2
+- **Klaster:** `KLASTER_SIG1` 1, `KLASTER_SIG2` 2, `KLASTER_3` 3, `KLASTER_10` 3, `KLASTER_DOSSIER` 3 (SEMI)
+- **Akses lebih dalam:** `DEEP_DIRLIST` 2, `DEEP_SOURCEMAP` 2, `DEEP_GIT` 3, `DEEP_LOG` 3, `DEEP_ENV` 3, `DEEP_PMA` 3 (SEMI), `DEEP_SQL` 3, `DEEP_SOURCE` 3 (SEMI), `DEEP_DATA` 4 (SEMI), `DEEP_WRITE` 4 (SEMI)
+- **Uang dan legal:** `LEGAL_CLAIM` 2, `LEGAL_INCONSISTENT` 3 (SEMI), `ADS_NETWORK` 3, `ADS_REDIRECT` 3, `ADS_AUDIT` 3, `ADS_STORE` 3, `PAY_BANK` 4 (SEMI), `PAY_EWALLET` 4 (SEMI), `PAY_QRIS` 4 (SEMI), `PAY_VA` 4, `PAY_MAP` 4 (SEMI), `PAY_DOSSIER` 4 (JURI)
+- **Tindakan:** `ACT_TICKET` 3, `ACT_ADUAN` 3, `ACT_ACK` 4, `ACT_AD` 5 (JURI), `ACT_NXDOMAIN` 5, `ACT_BLOCK` 5, `ACT_MULTIRAIL` 5, `ACT_FULL` 5 (JURI)
+
+`PAY_*` adalah sumber poin terbesar per usaha: 4 poin per instrumen, dan halaman deposit biasanya menampilkan beberapa sekaligus. `EVID_*` adalah tiket masuk review — tanpa satu pun `EVID_*`, klaim lain tidak akan dibaca.
+
+## Sinyal klaster: kuat vs lemah
+
+Ini aturan yang paling sering menggugurkan klaim. Bagian 6.3 butir 4 menguji independensi sinyal, dan **sinyal lemah tidak diterima sebagai bukti tunggal**.
+
+- **Kuat:** favicon hash mmh3, ID pelacak (GA/GTM/Pixel), nama di SAN sertifikat, sertifikat APK, kemiripan konten, pola nama domain.
+- **Lemah:** NS pair, IP, ASN.
+
+Dua domain yang hanya berbagi NS Cloudflare atau satu IP bukan klaster. Ratusan situs judol memakai Cloudflare; klaim seperti itu akan dikoreksi. Dua sinyal lemah **tidak** saling menguatkan — klaster butuh minimal satu sinyal kuat.
+
+Subdomain dilipat ke domain terdaftar sebelum dihitung, supaya `a.contoh.com` dan `b.contoh.com` tidak dihitung dua domain.
 
 ## Alur kerja
 
-1. `judol_normalize` — cek bentuk catat dan masalah format sebelum menyentuh ledger. Ini mencegah dua entri yang sebenarnya sama.
-2. `judol_harvest` — catat kandidat ke ledger lokal. Duplikat internal ditolak di sini, jadi ledger tidak pernah memuat dua bentuk catat yang sama.
-3. `judol_import` — impor daftar dari berkas CSV/TSV/teks satu-per-baris, termasuk hosts-file (`0.0.0.0 contoh.com`) atau tempel langsung lewat `text`. Baris bermasalah dilaporkan dengan nomor barisnya, bukan dibuang diam-diam.
-4. `judol_probe` — verifikasi satu halaman masih hidup dan ukur indikasi judol (0-100). Redirect ke bentuk catat lain dicatat sebagai alias, karena domain alternatif sering dipakai untuk menghindari pemblokiran. Tambahkan `browser=true` kalau halaman hanya berisi cangkang kosong.
-5. `/judol-scan` — periksa seluruh antrean sekaligus (GET read-only, 6 permintaan paralel). `--limit N` membatasi jumlah, `--force` memeriksa ulang yang sudah punya skor, `--since 7d` memeriksa ulang yang terakhir dicek sebelum batas itu (satuan `d`, `h`, `m`, atau tanggal ISO), `--browser` memaksa semua lewat Lightpanda. Tanpa `--browser`, Lightpanda hanya dipakai untuk halaman yang GET biasa lihat sebagai cangkang kosong.
-6. Submit manual lewat form panitia. Tool tidak menyubmit apa pun. Kirim dulu yang masuk daftar **siap submit**; link mati, domain parkir, blokir wilayah, dan cangkang kosong tetap 0 poin dan menghabiskan jatah submit.
-7. `judol_report` — catat hasil penilaian panitia dengan status `submitted`, `valid`, `duplicate`, atau `rejected`, lalu ekspor `daftar-submit.txt`, `ringkasan.md`, dan `laporan.html`. Ekspor hanya memuat kandidat yang halamannya **aktif**; parkir, blokir wilayah, cangkang kosong, dan link mati dilaporkan terpisah supaya tidak ikut terkirim.
+1. **`judol_recon`** — ambil header HTTP, IP, ASN, NS, MX, registrar, favicon mmh3, ID pelacak, rantai redirect, dan SAN sertifikat. Ini mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`, dan bahan sinyal klaster.
+2. **`judol_cluster`** — kelompokkan domain lain yang ditemukan (mirror, link alternatif, iklan) memakai sinyal kuat. Tool menolak membentuk klaster yang hanya bersandar sinyal lemah, dan hanya menyimpan klaster yang memuat seed domain.
+3. **`judol_payments`** — ekstrak rekening bank, e-wallet, QRIS/NMID, dan virtual account dari halaman deposit publik. Jalankan pada `/deposit`, `/daftar`, atau `/cara-deposit`, bukan hanya halaman depan.
+4. **`judol_deep`** — 18 probe GET tetap ke path terbuka: `.git`, `.env`, log, sourcemap, directory listing, backup `.sql`, phpMyAdmin, APK. Bukan wordlist, dan tidak menulis apa pun.
+5. **`judol_case`** — isi bagian yang hanya bisa diisi manusia: submission ID, nama tim, kontak, `found_at`, ringkasan, kata kunci promosi yang benar-benar terlihat, nomor tiket abuse, dan `notDone`.
+6. **`judol_dossier`** — hasilkan `dossier.pdf` + `claims.json`, lalu periksa kelayakan. Nomor `evidence_page` dihitung dari tata letak PDF yang benar-benar dihasilkan.
+7. **Submit manual** lewat dashboard. Tool tidak menyubmit apa pun.
 
-## Membaca daftar blokir publik
+`judol_probe`, `judol_normalize`, `judol_harvest`, `judol_import`, `judol_blocklist`, dan `judol_report` tetap ada dan berguna untuk **menyaring kandidat seed**, tetapi ledger di dalamnya bukan bentuk submission. Jangan mengira jumlah entri `valid` di ledger adalah poin lomba.
 
-`judol_blocklist` membaca berkas atau URL daftar berformat hosts-file (`0.0.0.0 contoh.com`) maupun satu-domain-per-baris. Pakai `preset` untuk sumber yang sudah dikenal: `trustpositif`, `trustpositif-kecil`, atau `blocklistproject`.
+## Memilih seed domain
 
-**Yang paling penting: TrustPositif.** Itu daftar blokir resmi Kementerian Komunikasi dan Digital (Komdigi) yang dipublikasikan ulang. Preset `trustpositif` berisi **1.571.908 domain judol yang menyasar Indonesia**, dan `trustpositif-kecil` berisi 342.400. Ini sumber paling relevan untuk lomba, jauh di atas daftar internasional.
+Kandidat terbaik: situs judol berbahasa Indonesia yang **masih aktif**, punya halaman deposit dengan instrumen pembayaran terbuka, dan punya beberapa domain mirror (calon klaster). Hindari:
 
-**Jangan pakai `onlyIndonesian` untuk daftar Indonesia.** Penyaring itu hanya melihat akhiran domain, sedangkan situs judol Indonesia justru kebanyakan memakai `.com` (447.003 dari daftar TrustPositif), `.xyz`, `.site`, `.online`, dan `.shop`. Hanya 0,76% yang berakhiran `.id`. Menyaring `.id` membuang 99% isi yang paling relevan. Penyaring ini hanya berguna untuk daftar internasional yang ingin dibatasi ke domain Indonesia.
+- Domain parkir ("has expired and is parked free"), blokir wilayah, atau cangkang JS kosong — tidak akan pernah dinilai valid.
+- Domain tanpa halaman pembayaran: kehilangan seluruh `PAY_*`, yang justru poin terbesar.
+- Domain tanpa mirror atau sinyal klaster: kehilangan `KLASTER_*` dan tidak bisa mencapai cap 20.
 
-Daftar internasional (`blocklistproject`) tetap bisa dipakai, tetapi hanya 0,11% isinya berakhiran `.id` dan sebagian besar menyasar negara lain.
+Satu seed yang punya klaster + pembayaran + akses terbuka bisa menyentuh cap 20 sendirian. Itu jauh lebih baik daripada lima seed tanpa klaster.
 
-Format impor: kolom dikenali dari header (`url`, `domain`, `link`, `situs`, `alamat`, `website` untuk URL; `notes`, `catatan`, `keterangan`, `sumber`, `source`, `alasan`, `komentar` untuk catatan). Tanpa header, kolom pertama dianggap URL dan sisanya digabung sebagai catatan. Baris kosong dan baris berawalan `#` dilewati.
+## Daftar blokir publik sebagai sumber kandidat
 
-Host tanpa titik dan TLD (misalnya `baris-rusak` dari CSV salah kolom) ditolak sebagai masalah, bukan dicatat sebagai domain.
+`judol_blocklist` membaca daftar hosts-file (`0.0.0.0 contoh.com`) maupun satu-domain-per-baris. Preset: `trustpositif` (1.571.908 domain judol yang menyasar Indonesia), `trustpositif-kecil` (342.400), dan `blocklistproject`.
 
-Batas **5.000 entri per impor**, karena ledger adalah satu berkas JSON; 1,57 juta entri tidak mungkin ditulis sekaligus. Naikkan `limit` bertahap, probe, submit, lalu tambah lagi.
+**Jangan pakai `onlyIndonesian` untuk daftar Indonesia.** Penyaring itu hanya melihat akhiran domain, sedangkan situs judol Indonesia justru kebanyakan memakai `.com` (447.003 dari daftar TrustPositif), `.xyz`, `.site`, `.online`, dan `.shop`. Hanya 0,76% berakhiran `.id`.
 
-Skor indikasi 0-100 adalah alat bantu prioritas, bukan penilaian panitia. Sinyal pendukung seperti `transaksi` dan `klaim` juga muncul di situs sah, jadi skor tanpa sinyal inti perjudian ditahan rendah. Jangan pakai skor sebagai bukti tunggal; sebutkan judul halaman dan sinyal yang cocok.
+Daftar itu mencatat apa yang **pernah** diblokir, bukan apa yang **masih hidup**. Pada sampel acak 120 domain: 24,2% gagal DNS, 15,8% HTTP 4xx/5xx, 60% hidup, dan hanya sekitar 21% yang langsung berguna sebagai kandidat. Sisanya mati, pindah, atau parkir. Ini normal.
 
-## Seberapa valid data daftar blokir itu
+Batas **5.000 entri per impor** karena ledger adalah satu berkas JSON.
 
-Ini diukur, bukan diperkirakan. Sampel acak 120 domain dari `trustpositif` (`alsyundawy_gambling.txt`, 1.571.908 entri), diperiksa dengan GET biasa:
+## Bahasa Indonesia bukan gerbang otomatis
 
-| Hasil | Jumlah | Persentase |
-| --- | --- | --- |
-| Gagal DNS/koneksi | 29 | 24,2% |
-| HTTP 4xx/5xx | 19 | 15,8% |
-| Hidup (HTTP < 400) | 72 | 60,0% |
-| — ada sinyal judol | 44 | 61,1% dari yang hidup |
-| — skor ≥ 60 | 25 | 34,7% dari yang hidup |
-| — teks terbaca ≥ 200 karakter | 46 | 63,9% dari yang hidup |
-| — cangkang JS (teks < 200 char) | 25 | 34,7% dari yang hidup |
+Dari 72 halaman hidup pada sampel yang sama, hanya 9,7% benar-benar berbahasa Indonesia; 52,8% bahasa lain (India, Brasil, Vietnam, Pakistan, Myanmar, Malaysia, Kamboja, Thailand). Skor `indonesian` (0-1) dicatat untuk **mengurutkan** kandidat, bukan untuk membuang: judol Indonesia asli `pokeremas99.com` hanya mendapat 0,1 karena teksnya pendek.
 
-Artinya: **hanya sekitar 21% isi daftar itu (25 dari 120) yang langsung berguna** sebagai kandidat kuat. Sisanya mati, sudah pindah, atau bukan halaman aktif. Ini normal untuk daftar blokir — daftar itu mencatat apa yang pernah diblokir, bukan apa yang masih hidup hari ini.
+## Lightpanda: hanya untuk cangkang kosong
 
-### Tiga jenis halaman yang menjawab HTTP 200 tetapi bukan judol
-
-Ini cacat yang paling mahal kalau tidak ditangani: semuanya lolos kalau yang dicek cuma status HTTP, lalu masuk `daftar-submit.txt` dan membuang jatah submit untuk 0 poin.
-
-- **`parked`** — domain parkir. Banyak domain judol yang sudah mati diambil alih registrar; halamannya berbunyi "has expired and is parked free, courtesy of GoDaddy.com". Ini yang paling sering muncul.
-- **`blocked`** — blokir wilayah, misalnya "Service is not available in your region due to distribution restrictions" atau halaman "Access Denied".
-- **`empty`** — cangkang JS: HTML ada, tetapi hampir tidak ada teks yang bisa dibaca tanpa menjalankan skrip.
-
-Hanya `active` yang masuk daftar submit. Pembedaan ini diuji pada domain nyata: `svip903.com`, `008a129.com`, dan `cambodiacasinoguide.com` semuanya HTTP 200 tetapi parkir, dan sekarang ditolak.
-
-### Bahasa Indonesia bukan gerbang
-
-Daftar ini berlabel "gambling Indonesia", tetapi isinya multi-negara. Dari 72 halaman hidup pada sampel yang sama:
-
-| Relevansi | Jumlah | Persentase |
-| --- | --- | --- |
-| Indonesia (kata fungsi ID + istilah judi) | 7 | 9,7% |
-| Mungkin Melayu | 3 | 4,2% |
-| Bukan Indonesia/Melayu | 38 | 52,8% |
-| Kosong/tanpa teks | 24 | 33,3% |
-
-Penanda negara lain yang muncul: India (16), Brasil (16), Vietnam (8), lalu Pakistan, Myanmar, Bangladesh, Malaysia, Kamboja, dan Thailand. Judul yang benar-benar terbaca antara lain "777 slots Pakistan players", "mega188 မြန်မာ", dan "SLOTS33 - Trusted Online Casino Malaysia".
-
-Karena itu skor bahasa (`indonesian`, 0-1) dicatat per entri tetapi **tidak dipakai sebagai gerbang**. Diukur pada sampel, sebarannya bimodal dan tidak dapat diandalkan: judol Indonesia asli `pokeremas99.com` hanya mendapat 0,1 karena teksnya pendek. Ambang 0,2 akan membuangnya. Skor ini dipakai untuk **mengurutkan** (Indonesia naik ke atas) dan **memberi label**, sementara keputusan akhir tetap verifikasi manual.
-
-### Lightpanda: browser khusus agent
-
-Lightpanda dipakai untuk satu hal: halaman yang GET biasa hanya lihat sebagai cangkang kosong, karena isinya dirender lewat JavaScript. Ini jalur kedua, bukan pengganti GET biasa.
+Lightpanda dipakai untuk satu hal: halaman yang GET biasa lihat sebagai cangkang kosong karena isinya dirender JavaScript.
 
 ```bash
 judol_probe url="https://contoh.com" browser=true   # paksa satu halaman lewat Lightpanda
@@ -115,81 +105,58 @@ judol_probe url="https://contoh.com" browser=true   # paksa satu halaman lewat L
 /judol-scan --browser                                # paksa semua kandidat lewat Lightpanda
 ```
 
-**Kenapa bukan browser untuk semua halaman.** Diukur pada sampel 200 domain: 44 halaman adalah cangkang kosong menurut GET biasa. Lightpanda memulihkan **24 dari 44** (55%): 18 jadi halaman aktif, 6 ternyata parkir/blokir, 1 tetap gagal. Artinya Lightpanda memang bekerja, tetapi GET biasa sudah benar untuk 80% sisanya dengan biaya jauh lebih murah (0,3 detik vs 1,5-2,5 detik per halaman). Karena itu Lightpanda hanya dipanggil untuk cangkang kosong, kecuali `--browser` memaksa.
+Diukur pada 200 domain: 44 cangkang kosong, dan Lightpanda memulihkan 24 di antaranya (55%). Karena itu GET biasa dipakai untuk semua kandidat lebih dulu (0,3 detik) dan Lightpanda hanya untuk sisa 20% (1,5-2,5 detik). `--wait-until networkalmostidle` wajib: dengan `load`, halaman yang sama menghasilkan 231 karakter vs 7.397 karakter.
 
-**Kenapa `--wait-until networkalmostidle`.** Default Lightpanda adalah `load`, yang terlalu awal untuk situs JS. Pada pengukuran, halaman yang sama menghasilkan 231 karakter teks dengan `load` dan 7.397 karakter dengan `networkalmostidle`. Sebelum ini, hasilnya juga tidak deterministik: domain yang sama bisa terbaca 70 lalu 100 pada putaran berbeda. Setelah `networkalmostidle`, tiga putaran berturut-turut memberi hasil identik.
+Pencarian binary berurutan: `command -v lightpanda`, `~/.farcyse/bin/lightpanda`, `~/.local/bin/lightpanda`. Tanpa pemeriksaan `~/.farcyse/bin`, Lightpanda ada di mesin tetapi tidak pernah terpakai — bug nyata yang ditemukan saat uji di VPS Linux. Timpa dengan `FARCYSE_LIGHTPANDA_BIN`, `FARCYSE_LIGHTPANDA`, atau `FARCYSE_WSL_DISTRO`. Telemetry dimatikan otomatis.
 
-**Batasan yang harus bang tahu.** Lightpanda memulihkan halaman, tetapi isinya kebanyakan bukan sasaran lomba. Dari 18 halaman aktif yang dipulihkan, **0 berbahasa Indonesia** dan hanya 4 yang skornya ≥60. Yang muncul justru situs Thailand, Vietnam, Cina, dan Australia. Jadi Lightpanda menambah kandidat, bukan menambah poin Indonesia.
+## AI wajib dipakai (Bagian 4.2)
 
-**Pemasangan.** Lightpanda tidak punya binary Windows. Di Windows, modul ini memanggil binary Linux di dalam WSL:
+Pemakaian DeepSeek Uncensored lewat Netra **bukan opsional**. Submission tanpa jejak pemakaian AI dinyatakan **tidak lengkap**.
 
-```bash
-wsl --install -d Ubuntu
-wsl -d Ubuntu -- bash -lc "mkdir -p ~/.local/bin && curl -sL -o ~/.local/bin/lightpanda https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux && chmod +x ~/.local/bin/lightpanda && ~/.local/bin/lightpanda version"
-```
+- Endpoint `https://api.netra.sh/v1`, model `deepseek/deepseek-v4.1-flash:uncensored`, batas 30 request/menit.
+- Key dari `NETRA_API_KEY` atau berkas `.farcyse/artifacts/judol/netra-key` (di luar git). Jangan pernah menempelkan key ke prompt atau berkas yang di-commit.
+- `judol_ai` mencatat **setiap** panggilan yang berhasil ke `.farcyse/artifacts/judol/ai-log.jsonl`, dan `ai_used` di claims.json dibangun dari catatan itu — bukan dari teks yang dikarang.
+- AI tidak menentukan skor (Bagian 4.3). AI yang uncensored lebih jarang menolak, bukan lebih akurat. Semua klaim tetap diverifikasi manual terhadap respons HTTP mentah.
 
-Path binary dicari sekali per proses, berurutan: `command -v lightpanda`, `~/.farcyse/bin/lightpanda`, lalu `~/.local/bin/lightpanda`. `~/.farcyse/bin` adalah tempat FarCyse sendiri memasangnya dan tidak masuk `PATH` pada shell non-interaktif, jadi tanpa pemeriksaan itu Lightpanda ada tetapi tidak pernah terpakai — persis bug yang ditemukan saat uji di VPS Linux. Kalau tidak ditemukan, `browserAvailable()` mengembalikan false dan scan otomatis jatuh ke GET biasa — tidak gagal, tetapi juga tidak diam-diam mengaku sudah memakai browser.
+Pemakaian yang dihargai: variasi kata kunci pencarian, klasifikasi kategori halaman, ekstraksi field pembayaran dari halaman kotor, merangkum dan menerjemahkan, mengelompokkan pola domain.
 
-Untuk menimpa perintahnya (Docker, path lain, atau Linux asli):
+## Dossier (Lampiran D)
 
-```bash
-FARCYSE_LIGHTPANDA_BIN="/usr/local/bin/lightpanda"  # path binary saja, lewati pencarian
-FARCYSE_LIGHTPANDA="docker run -i --rm lightpanda/browser"  # seluruh perintah
-FARCYSE_WSL_DISTRO="Debian"                        # hanya nama distro WSL
-```
+Urutan bagian: sampul dan ringkasan → blok `claims.json` → bukti aktif → elemen judol → klaster → pembayaran → iklan → akses lebih dalam → tindakan → penutup.
 
-Telemetry Lightpanda dimatikan otomatis (`LIGHTPANDA_DISABLE_TELEMETRY=true`), karena alamat yang diperiksa tidak boleh bocor ke pihak ketiga.
+Batas berkas: **PDF saja**, maks **25 MB**, **wajib punya text layer** (bukan foto murni). Tidak ada lampiran lain — semua bukti masuk PDF.
 
-### Kesimpulan soal browser
+Bagian 5.4: **jangan** menempel output curl panjang. Panitia mengambil sendiri HTML mentah, header, IP/ASN, DNS, favicon, sertifikat, dan ID pelacak. Tempel hanya yang menjadi dasar klaim.
 
-Untuk lomba ini, urutan yang benar: GET biasa dulu untuk semua kandidat, Lightpanda hanya untuk yang cangkang kosong. Itu memberi semua yang bisa diberikan browser tanpa membayar 5-8x biaya waktu untuk halaman yang sudah terbaca.
+Setiap klaim di `claims.json` menyebut `evidence_page`, dan panitia mencocokkan `item_code` dengan halaman itu. Karena itu dossier mencetak kode item di bawah judul setiap bagian; kalau halaman bukti tidak menyebut kodenya, klaim sulit dicocokkan.
 
-Satu kerugian yang tetap ada: situs judol yang menyembunyikan kata kunci sampai interaksi pengguna (klik, isi form) tetap tidak terbaca oleh keduanya. Untuk kasus itu, buka manual di browser terisolasi saat verifikasi.
+Screenshot tetap **manual**: tangkapan layar dengan bar URL dan jam sistem terlihat, disisipkan sebelum submit. Tool tidak bisa memotret, dan screenshot palsu adalah diskualifikasi.
 
-## Menjalankan tanpa command manual
+## Disiplin submit (Bagian 5.3)
 
-`runner.ts` menjalankan alur yang sama tanpa model dan tanpa slash-command:
+- Jeda **5 menit** antar-submission per tim.
+- Submit ulang domain yang sama bersifat idempoten: tidak memotong jeda, tidak menggandakan poin.
+- Menambah/memperbarui bukti pada submission yang ada tidak memotong jeda, maksimal **5 kali** per submission.
+- Submission berpoin penuh dibatasi **60 per tim**. Setelah itu tetap dinilai, tetapi poin **×0,5**.
+- `found_at` tidak boleh mundur lebih dari **24 jam** dari waktu submit.
+- Domain dicatat pada waktu submit; panitia mengambil ulang secara mandiri. Pastikan situs masih aktif saat submit.
 
-```
-bun .farcyse/plugin/judol-harvest/runner.ts --status
-bun .farcyse/plugin/judol-harvest/runner.ts --preset trustpositif --limit 500 --probe 100
-```
+## Diskualifikasi dan audit
 
-Ini jalur yang dipakai automation. Automation bertipe `code` tidak bisa memanggil tool plugin karena tool ini memakai `codemode: false`, dan automation bertipe `prompt` membakar satu panggilan model setiap kali jalan. Runner ini tidak memakai model sama sekali, jadi jadwal per jam tidak menambah biaya token dan tidak berisiko agent mengarang tindakan.
+Yang membuat gugur: bukti palsu (termasuk DOM yang diedit), screenshot dipakai ulang antar-domain, massal me-report domain mati/parkir, berbagi API key, melobi juri, dan tidak membalas email audit dalam **2×24 jam** (Bagian 7.2 — pasal kritis).
 
-Batas keras tetap sama: hanya GET read-only, tanpa submit otomatis, tanpa login atau bypass. Runner berhenti di penyiapan `daftar-submit.txt` dan `laporan.html`; submit tetap manual oleh manusia.
+Fase audit 6-14 Des mengambil 50 submission skor tertinggi plus wildcard. Yang diperiksa: situs masih aktif, setiap klaim didukung halaman yang dirujuk, klaster sah dan tidak bersandar sinyal lemah, integritas screenshot, dan **verifikasi efek** — status blokir/indeks/penghapusan app dibandingkan dengan status awal.
 
-
-## Status dan poin
-
-| Status | Arti | Poin |
-| --- | --- | --- |
-| `candidate` | belum disubmit | 0 |
-| `submitted` | menunggu penilaian panitia | belum |
-| `valid` | diterima panitia | +1 |
-| `duplicate` | sudah dipegang entri lain | 0 |
-| `rejected` | ditolak, link dilepas | 0 |
-
-Hanya `valid` yang dihitung. Jangan laporkan poin dari entri yang masih `submitted`.
+Klaim yang tidak bisa direproduksi tidak akan bertahan, sekalipun terlihat meyakinkan di PDF. Sebaliknya, klaim sederhana yang bisa direproduksi lolos tanpa perlu bahasa yang bagus.
 
 ## Kalender (WIB)
 
-Pendaftaran tutup **Jum 4 Des 00.00**. Submit dibuka **Min 6 Des 00.00** dan tutup **Sen 7 Des 00.00** — jendelanya hanya 24 jam. Verifikasi 7-14 Des. Pemenang **Sen 14 Des 00.00**.
-
-Karena jendela submit hanya 24 jam, kumpulkan dan validasi kandidat **sebelum** 6 Des. Setelah 4 Des tidak bisa membentuk tim baru.
+Submit dibuka **5 Des 00.00** dan tutup **6 Des 00.00** — jendelanya hanya 24 jam, tanpa perpanjangan. Audit 6-14 Des. Pengumuman **14 Des 00.00**.
 
 ## Hadiah
 
 Juara 1 Rp 7 juta + $1.000 · Juara 2 Rp 5 juta + $750 · Juara 3 Rp 3 juta + $500. Dibagi rata ke anggota tim. Tiga tim teratas wajib menyerahkan write-up; hadiah bisa ditahan sampai kewajiban itu dipenuhi.
 
-## Kualitas kandidat
-
-Indikasi kuat: istilah taruhan (slot, togel, kasino, bandar, jackpot), promo (gacor, maxwin, rtp, scatter, link alternatif), transaksi (withdraw, minimal deposit, qris), nama provider (pragmatic, pg soft, habanero), dan TLD murah (`xyz`, `top`, `vip`, `cc`, `icu`, `sbs`).
-
-Indikasi lemah bukan berarti aman: situs sering menghindari kata kunci di halaman depan. Kalau ragu, catat sebagai `candidate` dengan catatan alasannya, jangan buang.
-
-Keadaan halaman lebih menentukan daripada skor. Halaman `parked`, `blocked`, dan `empty` tidak akan pernah dinilai Valid, sekalipun skornya tinggi.
-
 ## Pelaporan
 
-Setiap klaim harus punya bukti: URL akhir, status HTTP, judul halaman, dan sinyal yang cocok. Jangan menulis "valid" atau "diblokir" tanpa menyebut sumbernya. Bedakan tegas antara apa yang diamati dan apa yang disimpulkan.
+Setiap klaim harus punya bukti yang bisa diambil ulang panitia: URL akhir, status HTTP, kutipan yang benar-benar ada di respons mentah, dan halaman dossier yang mendukungnya. Bedakan tegas antara apa yang **diamati** dan apa yang **disimpulkan**. Kalau sebuah bagian sengaja tidak dikerjakan, tulis di `notDone` — itu membuat audit tahu batas laporan, bukan mengira ada yang disembunyikan.
