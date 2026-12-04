@@ -64,7 +64,13 @@ wsl --install -d Ubuntu
 wsl -d Ubuntu -- bash -lc "mkdir -p ~/.local/bin && curl -sL -o ~/.local/bin/lightpanda https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux && chmod +x ~/.local/bin/lightpanda && ~/.local/bin/lightpanda version"
 ```
 
-Kalau Lightpanda tidak tersedia, scan otomatis jatuh ke GET biasa dan memberi tahu — tidak gagal diam-diam.
+Di Linux — termasuk VPS — tidak perlu pembungkus apa pun. Plugin mencari binary di tiga tempat berurutan: `PATH`, `~/.farcyse/bin/lightpanda` (tempat FarCyse sendiri memasangnya), lalu `~/.local/bin/lightpanda`. `~/.farcyse/bin` sengaja diperiksa karena direktori itu tidak masuk `PATH` pada shell non-interaktif, sehingga `command -v lightpanda` saja akan melewatkannya.
+
+```sh
+farcyse doctor        # baris Lightpanda menunjukkan path yang dipakai
+```
+
+Kalau Lightpanda tidak tersedia, scan otomatis jatuh ke GET biasa dan memberi tahu — tidak gagal diam-diam. `FARCYSE_LIGHTPANDA_BIN` menunjuk path tertentu dan melewati pencarian; `FARCYSE_LIGHTPANDA` mengganti seluruh pembungkus perintah (misalnya `docker run -i --rm lightpanda/browser`).
 
 Telemetry Lightpanda dimatikan otomatis (`LIGHTPANDA_DISABLE_TELEMETRY=true`), karena alamat yang diperiksa tidak boleh bocor ke pihak ketiga.
 

@@ -36,8 +36,9 @@ export type BrowseOptions = {
 const groupSize = 6
 
 /**
- * Perintah untuk menjalankan Lightpanda. Di Windows binary Linux dipanggil lewat WSL karena Lightpanda tidak
- * menyediakan build Windows. `FARCYSE_LIGHTPANDA` menimpa seluruh perintah, misalnya untuk Docker atau path lain.
+ * Pembungkus untuk menjalankan perintah di mesin tempat Lightpanda tinggal: `[]` di Linux/macOS, atau WSL di
+ * Windows karena Lightpanda tidak menyediakan build Windows. `FARCYSE_LIGHTPANDA` menimpa seluruh pembungkus,
+ * misalnya `wsl -d Debian --` atau `docker run -i --rm lightpanda/browser`.
  */
 export function browserCommand(): string[] {
   const override = process.env.FARCYSE_LIGHTPANDA
@@ -46,12 +47,25 @@ export function browserCommand(): string[] {
   return []
 }
 
+/** Jalankan skrip shell di mesin yang sama dengan binary, lalu kembalikan stdout-nya. */
+async function runShell(script: string) {
+  const wrapper = browserCommand()
+  // Tanpa pembungkus, `bash -lc` dipanggil langsung; dengan pembungkus (WSL), skrip harus lewat pembungkus itu.
+  const argv = wrapper.length === 0 ? ["bash", "-lc", script] : [...wrapper, "bash", "-lc", script]
+  const result = await exec(argv[0] as string, argv.slice(1), {
+    timeout: 30_000,
+    env: { ...process.env, LIGHTPANDA_DISABLE_TELEMETRY: "true" },
+  }).catch(() => undefined)
+  return result?.stdout.trim() ?? ""
+}
+
 /**
  * Path binary Lightpanda, dicari sekali per proses.
  *
- * WSL tidak memuat `~/.local/bin` ke PATH pada shell non-interaktif, sedangkan di situlah installer menaruh
- * binary-nya. Mencari path lalu memanggilnya secara absolut lebih andal daripada meneruskan argumen lewat
- * `bash -lc`, yang terbukti merusak argumen `fetch` saat dipanggil dari Windows.
+ * `PATH` saja tidak cukup: FarCyse memasang binary-nya di `~/.farcyse/bin`, yang tidak masuk `PATH` pada shell
+ * non-interaktif — di WSL maupun di VPS Linux. Jadi ketiga lokasi diperiksa berurutan. Mencari path lalu
+ * memanggilnya secara absolut lebih andal daripada meneruskan argumen `fetch` lewat `bash -lc`, yang terbukti
+ * merusak argumennya saat dipanggil dari Windows.
  */
 let binary: Promise<string | undefined> | undefined
 
@@ -61,21 +75,27 @@ export function browserBinary() {
 }
 
 async function resolveBinary() {
-  const [command, ...prefix] = browserCommand()
-  if (command === undefined) return undefined
-  const script = 'command -v lightpanda 2>/dev/null || echo "$HOME/.local/bin/lightpanda"'
-  const found = await exec(command, [...prefix, "bash", "-lc", script], {
-    timeout: 30_000,
-    env: { ...process.env, LIGHTPANDA_DISABLE_TELEMETRY: "true" },
-  }).catch(() => undefined)
-  const path = found?.stdout.trim().split("\n").at(-1)?.trim() ?? ""
-  if (path.length === 0) return undefined
+  // Path eksplisit melewati pencarian, untuk pemasangan yang tidak lazim.
+  const explicit = process.env.FARCYSE_LIGHTPANDA_BIN?.trim()
+  if (explicit !== undefined && explicit.length > 0) return explicit
+
+  const found = await runShell(
+    [
+      "command -v lightpanda 2>/dev/null",
+      'for candidate in "$HOME/.farcyse/bin/lightpanda" "$HOME/.local/bin/lightpanda"; do',
+      '  if [ -x "$candidate" ]; then echo "$candidate"; break; fi',
+      "done",
+    ].join("\n"),
+  )
+  const path = found
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .at(-1)
+  if (path === undefined) return undefined
   // Pastikan benar-benar bisa dijalankan: path yang tidak ada akan gagal di sini, bukan di tengah scan.
-  const check = await exec(command, [...prefix, path, "version"], {
-    timeout: 30_000,
-    env: { ...process.env, LIGHTPANDA_DISABLE_TELEMETRY: "true" },
-  }).catch(() => undefined)
-  return check === undefined ? undefined : path
+  const check = await runShell(`'${path.replace(/'/g, `'\\''`)}' version`)
+  return check.length > 0 ? path : undefined
 }
 
 /** Apakah Lightpanda bisa dipanggil. Diperiksa sekali per proses supaya scan tidak menunggu berulang. */
@@ -97,17 +117,17 @@ type Payload = {
  */
 export async function browse(targets: readonly string[], options: BrowseOptions = {}) {
   const results = new Map<string, BrowseResult | { error: string }>()
-  const [command, ...prefix] = browserCommand()
+  const wrapper = browserCommand()
   const binary = await browserBinary()
-  if (command === undefined || binary === undefined) {
+  if (binary === undefined) {
     for (const target of targets) results.set(target, { error: "Lightpanda tidak tersedia" })
     return results
   }
 
   for (let index = 0; index < targets.length; index += groupSize) {
     const slice = targets.slice(index, index + groupSize)
-    const args = [
-      ...prefix,
+    const argv = [
+      ...wrapper,
       binary,
       "fetch",
       "--dump",
@@ -126,7 +146,7 @@ export async function browse(targets: readonly string[], options: BrowseOptions 
       String(options.timeoutMs ?? 20_000),
       ...slice,
     ]
-    const output = await exec(command, args, {
+    const output = await exec(argv[0] as string, argv.slice(1), {
       timeout: (options.timeoutMs ?? 20_000) * slice.length + 30_000,
       maxBuffer: 32 * 1024 * 1024,
       env: { ...process.env, LIGHTPANDA_DISABLE_TELEMETRY: "true" },

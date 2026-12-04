@@ -128,13 +128,14 @@ wsl --install -d Ubuntu
 wsl -d Ubuntu -- bash -lc "mkdir -p ~/.local/bin && curl -sL -o ~/.local/bin/lightpanda https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux && chmod +x ~/.local/bin/lightpanda && ~/.local/bin/lightpanda version"
 ```
 
-Path binary dicari sekali per proses (`~/.local/bin/lightpanda` atau `command -v lightpanda`). Kalau tidak ditemukan, `browserAvailable()` mengembalikan false dan scan otomatis jatuh ke GET biasa — tidak gagal, tetapi juga tidak diam-diam mengaku sudah memakai browser.
+Path binary dicari sekali per proses, berurutan: `command -v lightpanda`, `~/.farcyse/bin/lightpanda`, lalu `~/.local/bin/lightpanda`. `~/.farcyse/bin` adalah tempat FarCyse sendiri memasangnya dan tidak masuk `PATH` pada shell non-interaktif, jadi tanpa pemeriksaan itu Lightpanda ada tetapi tidak pernah terpakai — persis bug yang ditemukan saat uji di VPS Linux. Kalau tidak ditemukan, `browserAvailable()` mengembalikan false dan scan otomatis jatuh ke GET biasa — tidak gagal, tetapi juga tidak diam-diam mengaku sudah memakai browser.
 
 Untuk menimpa perintahnya (Docker, path lain, atau Linux asli):
 
 ```bash
-FARCYSE_LIGHTPANDA="/usr/local/bin/lightpanda"   # seluruh perintah
-FARCYSE_WSL_DISTRO="Debian"                       # hanya nama distro WSL
+FARCYSE_LIGHTPANDA_BIN="/usr/local/bin/lightpanda"  # path binary saja, lewati pencarian
+FARCYSE_LIGHTPANDA="docker run -i --rm lightpanda/browser"  # seluruh perintah
+FARCYSE_WSL_DISTRO="Debian"                        # hanya nama distro WSL
 ```
 
 Telemetry Lightpanda dimatikan otomatis (`LIGHTPANDA_DISABLE_TELEMETRY=true`), karena alamat yang diperiksa tidak boleh bocor ke pihak ketiga.
