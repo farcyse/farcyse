@@ -589,6 +589,12 @@ Batas yang dipegang: hanya GET ke URL yang bisa dibuka siapa saja tanpa kredensi
           return {
             content: [
               `${origin} · ${report.probes.length} path diperiksa · ${open.length} terbaca · kode: ${report.codes.join(", ") || "tidak ada"}`,
+              ...(report.catchAll
+                ? [
+                    "",
+                    "PERINGATAN: situs menjawab HTTP 200 untuk path acak yang tidak mungkin ada. Ini catch-all SPA, jadi status 200 di sini tidak membuktikan berkas terbuka. Tidak ada item DEEP_* yang diklaim dari pemeriksaan ini.",
+                  ]
+                : []),
               ...(open.length === 0
                 ? []
                 : [
@@ -607,7 +613,7 @@ Batas yang dipegang: hanya GET ke URL yang bisa dibuka siapa saja tanpa kredensi
               "",
               `Disimpan ke berkas kasus ${domain}.`,
             ].join("\n"),
-            metadata: { domain, codes: report.codes, probes: report.probes.length },
+            metadata: { domain, codes: report.codes, probes: report.probes.length, catchAll: report.catchAll },
           }
         },
       })

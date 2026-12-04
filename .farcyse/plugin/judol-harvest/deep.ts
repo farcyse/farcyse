@@ -13,7 +13,19 @@
  *
  * Setiap hasil menyimpan status HTTP dan kutipan pendek. Kutipan penting: panitia menguji apakah klaim
  * tekstual benar-benar ada di respons mentah, bukan hanya di PDF (Bagian 6.3 butir 3).
+ *
+ * Dua penjagaan yang menentukan apakah klaim jujur atau palsu:
+ *
+ * 1. Pola harus spesifik pada artefaknya. Versi pertama memakai pola longgar (`horizon`, `INFO`, `{`) dan
+ *    mengklaim DEEP_LOG hanya karena halaman memuat kata "horizontal", serta DEEP_DATA hanya karena halaman
+ *    memuat kata "informational". Klaim seperti itu tidak akan lolos audit dan berujung `[KOREKSI] -2`.
+ * 2. Situs SPA sering menjawab HTTP 200 untuk SEMUA path dengan halaman yang sama. Tanpa deteksi catch-all,
+ *    `/.env` dan `/phpmyadmin/` tampak "terbuka" padahal hanya halaman aplikasi yang dikirim ulang. Karena itu
+ *    setiap respons di-hash: bila tiga path atau lebih memberi isi yang identik, itu halaman fallback dan
+ *    tidak ada satu pun yang diklaim.
  */
+
+import { createHash } from "node:crypto"
 
 export type DeepProbe = {
   readonly code: string
@@ -24,7 +36,7 @@ export type DeepProbe = {
   readonly bytes: number
   /** Kutipan pendek dari isi, dipakai sebagai dasar klaim dan bukti reproduksi. */
   readonly excerpt: string
-  /** Apakah isi benar-benar terbaca, bukan sekadar status 200 dengan halaman error. */
+  /** Apakah isi benar-benar artefak yang diminta, bukan sekadar status 200 dengan halaman error. */
   readonly readable: boolean
   readonly note?: string
 }
@@ -33,52 +45,111 @@ export type DeepReport = {
   readonly probes: readonly DeepProbe[]
   /** Kode item yang benar-benar didukung hasil. */
   readonly codes: readonly string[]
+  /**
+   * True bila situs menjawab HTTP 200 untuk path acak yang tidak mungkin ada. Itu tanda catch-all SPA:
+   * semua path "terbuka" secara status, tetapi tidak ada berkas yang benar-benar bisa diambil.
+   */
+  readonly catchAll: boolean
 }
 
 /**
- * Path yang diperiksa, dipilih dari daftar handbook. Sengaja pendek: setiap permintaan adalah GET ke situs
- * pihak ketiga, dan lomba melarang pemindaian massal. Ini 20 permintaan, bukan wordlist.
+ * Bentuk isi yang diharapkan. Dipakai untuk menolak respons yang jenisnya tidak mungkin cocok: berkas `.env`
+ * atau log Laravel bukan HTML, sourcemap dan manifest bukan HTML, dan APK bukan halaman web.
  */
-const targets: readonly { readonly code: string; readonly path: string; readonly marker: RegExp }[] = [
-  { code: "DEEP_GIT", path: "/.git/HEAD", marker: /^(?:ref:\s*refs\/|[0-9a-f]{40})/imu },
-  { code: "DEEP_GIT", path: "/.git/config", marker: /\[core\]|repositoryformatversion/iu },
-  { code: "DEEP_ENV", path: "/.env", marker: /^[A-Z][A-Z0-9_]{2,}=/mu },
-  { code: "DEEP_LOG", path: "/storage/logs/laravel.log", marker: /production\.(?:ERROR|INFO)|local\.(?:ERROR|INFO)/iu },
-  { code: "DEEP_LOG", path: "/telescope", marker: /telescope|laravel/iu },
-  { code: "DEEP_LOG", path: "/horizon", marker: /horizon/iu },
-  { code: "DEEP_SQL", path: "/backup.sql", marker: /CREATE TABLE|INSERT INTO/iu },
-  { code: "DEEP_SQL", path: "/database.sql", marker: /CREATE TABLE|INSERT INTO/iu },
-  { code: "DEEP_SOURCEMAP", path: "/js/app.js.map", marker: /"mappings"|"sources"/u },
-  { code: "DEEP_SOURCEMAP", path: "/build/manifest.json", marker: /\{/u },
-  { code: "DEEP_DIRLIST", path: "/uploads/", marker: /Index of \/|Directory listing/iu },
-  { code: "DEEP_DIRLIST", path: "/storage/", marker: /Index of \/|Directory listing/iu },
-  { code: "DEEP_PMA", path: "/phpmyadmin/", marker: /phpMyAdmin|Adminer/iu },
-  { code: "DEEP_PMA", path: "/adminer.php", marker: /Adminer/iu },
-  { code: "ADS_STORE", path: "/app.apk", marker: /./u },
-  { code: "ADS_STORE", path: "/download/app.apk", marker: /./u },
-  { code: "DEEP_DATA", path: "/.env.example", marker: /^[A-Z][A-Z0-9_]{2,}=/mu },
-  { code: "DEEP_DATA", path: "/storage/logs/laravel-2026-12-05.log", marker: /ERROR|INFO/iu },
+type Shape = "text" | "env" | "log" | "json" | "html" | "binary"
+
+/**
+ * Path yang diperiksa, dipilih dari daftar handbook. Sengaja pendek: setiap permintaan adalah GET ke situs
+ * pihak ketiga, dan lomba melarang pemindaian massal. Ini 18 permintaan, bukan wordlist.
+ */
+const targets: readonly { readonly code: string; readonly path: string; readonly shape: Shape; readonly marker: RegExp }[] = [
+  { code: "DEEP_GIT", path: "/.git/HEAD", shape: "text", marker: /^(?:ref:\s*refs\/\S+|[0-9a-f]{40})\s*$/mu },
+  { code: "DEEP_GIT", path: "/.git/config", shape: "text", marker: /^\s*\[core\]/mu },
+  { code: "DEEP_ENV", path: "/.env", shape: "env", marker: /^[A-Z][A-Z0-9_]{2,}=/mu },
+  { code: "DEEP_LOG", path: "/storage/logs/laravel.log", shape: "log", marker: /^\[\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[^\]]*\]\s+\w+\.(?:ERROR|INFO|WARNING|DEBUG)/mu },
+  { code: "DEEP_LOG", path: "/telescope", shape: "html", marker: /vendor\/telescope\/|window\.Telescope|<title>[^<]*Telescope/iu },
+  { code: "DEEP_LOG", path: "/horizon", shape: "html", marker: /vendor\/horizon\/|window\.Horizon|<title>[^<]*Horizon/iu },
+  { code: "DEEP_SQL", path: "/backup.sql", shape: "text", marker: /CREATE TABLE\s+[`"\w]|INSERT INTO\s+[`"\w]/iu },
+  { code: "DEEP_SQL", path: "/database.sql", shape: "text", marker: /CREATE TABLE\s+[`"\w]|INSERT INTO\s+[`"\w]/iu },
+  { code: "DEEP_SOURCEMAP", path: "/js/app.js.map", shape: "json", marker: /"mappings"\s*:/u },
+  { code: "DEEP_SOURCEMAP", path: "/build/manifest.json", shape: "json", marker: /"file"\s*:/u },
+  { code: "DEEP_DIRLIST", path: "/uploads/", shape: "html", marker: /Index of \/|Directory listing/iu },
+  { code: "DEEP_DIRLIST", path: "/storage/", shape: "html", marker: /Index of \/|Directory listing/iu },
+  { code: "DEEP_PMA", path: "/phpmyadmin/", shape: "html", marker: /phpMyAdmin|Adminer/iu },
+  { code: "DEEP_PMA", path: "/adminer.php", shape: "html", marker: /Adminer/iu },
+  { code: "ADS_STORE", path: "/app.apk", shape: "binary", marker: /^$/u },
+  { code: "ADS_STORE", path: "/download/app.apk", shape: "binary", marker: /^$/u },
+  { code: "DEEP_DATA", path: "/.env.example", shape: "env", marker: /^[A-Z][A-Z0-9_]{2,}=/mu },
+  { code: "DEEP_DATA", path: "/storage/logs/laravel-2026-12-05.log", shape: "log", marker: /^\[\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[^\]]*\]\s+\w+\.(?:ERROR|INFO|WARNING|DEBUG)/mu },
 ]
 
 /** Batas isi yang dibaca. Cukup untuk membuktikan kebocoran tanpa mengunduh dump besar. */
 const maxBytes = 64_000
 
+/** Ukuran minimum berkas APK. Di bawah ini hampir pasti halaman error, bukan paket aplikasi. */
+const minApkBytes = 10_000
+
+/**
+ * Jumlah path berbeda yang boleh berbagi isi identik sebelum isi itu dianggap halaman fallback. Dua path bisa
+ * kebetulan sama (mis. dua nama berkas log yang sama-sama tidak ada tetapi dijawab 200 oleh satu handler),
+ * tiga path berbeda dengan isi persis sama hampir selalu catch-all SPA.
+ */
+const fallbackThreshold = 3
+
+type Fetched = {
+  readonly target: (typeof targets)[number]
+  readonly url: string
+  readonly status: number
+  readonly contentType?: string
+  readonly bytes: number
+  readonly text: string
+  readonly hash: string
+  readonly html: boolean
+  readonly matched: boolean
+}
+
 export async function deepProbe(origin: string, options: { readonly timeoutMs?: number } = {}): Promise<DeepReport> {
   const base = origin.replace(/\/+$/u, "")
-  const probes: DeepProbe[] = []
+  const timeoutMs = options.timeoutMs ?? 12_000
+  // Path acak yang tidak mungkin ada. Kalau ini pun dijawab 200, situs memakai catch-all dan semua status
+  // 200 di bawah tidak membuktikan apa pun. Diperiksa lebih dulu supaya hasilnya bisa dipakai menandai
+  // seluruh probe.
+  const catchAll = await detectsCatchAll(`${base}/farcyse-cek-${Date.now().toString(36)}.txt`, timeoutMs)
+  const fetched: Fetched[] = []
+  // Berurutan, bukan paralel: 18 permintaan serentak ke situs pihak ketiga tidak perlu, dan urutan yang
+  // stabil membuat keluaran mudah dibandingkan antar-pemeriksaan.
   for (const target of targets) {
-    const url = `${base}${target.path}`
-    const result = await fetchOne(url, target, options.timeoutMs ?? 12_000)
-    if (result !== undefined) probes.push(result)
+    const result = await fetchOne(`${base}${target.path}`, target, timeoutMs)
+    if (result !== undefined) fetched.push(result)
   }
-  return { probes, codes: codesFor(probes) }
+  const fallback = fallbackHashes(fetched)
+  return {
+    probes: fetched.map((entry) => finalize(entry, fallback, catchAll)),
+    codes: codesFor(fetched, fallback, catchAll),
+    catchAll,
+  }
+}
+
+/**
+ * Apakah situs menjawab 200 untuk path yang pasti tidak ada. Hanya status 200 dengan isi tidak kosong yang
+ * dihitung: banyak situs menjawab 404 yang benar, dan sebagian menjawab 200 kosong.
+ */
+async function detectsCatchAll(url: string, timeoutMs: number) {
+  const response = await fetch(url, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; farcyse-judol-check/1.0)", Accept: "*/*" },
+  }).catch(() => undefined)
+  if (response === undefined || !response.ok) return false
+  const body = await response.text().catch(() => "")
+  return body.trim().length > 0
 }
 
 async function fetchOne(
   url: string,
-  target: { readonly code: string; readonly path: string; readonly marker: RegExp },
+  target: (typeof targets)[number],
   timeoutMs: number,
-): Promise<DeepProbe | undefined> {
+): Promise<Fetched | undefined> {
   const response = await fetch(url, {
     redirect: "follow",
     signal: AbortSignal.timeout(timeoutMs),
@@ -87,30 +158,79 @@ async function fetchOne(
   if (response === undefined) return undefined
   // 404 dan 403 adalah hasil yang sah: keduanya berarti path itu tidak terbuka, dan justru berguna sebagai
   // bukti bahwa klaim tidak dibuat. Yang tidak disimpan hanya kegagalan jaringan.
-  const body = response.ok ? await readCapped(response, maxBytes) : ""
+  const raw = response.ok ? await readCapped(response, maxBytes) : Buffer.alloc(0)
   const contentType = response.headers.get("content-type") ?? undefined
-  const binary = contentType !== undefined && !/text|json|javascript|xml|plain/iu.test(contentType)
-  const readable = response.ok && body.length > 0 && !binary && target.marker.test(body)
+  const text = raw.toString("utf8")
+  const head = raw.subarray(0, 2048).toString("utf8")
+  const html = /<!doctype\s+html|<html[\s>]|<head[\s>]/iu.test(head)
   return {
-    code: target.code,
-    path: target.path,
+    target,
     url,
     status: response.status,
     ...(contentType === undefined ? {} : { contentType }),
-    bytes: body.length,
-    excerpt: readable ? excerptOf(body, target.marker) : "",
-    readable,
-    ...(readable
-      ? {}
-      : {
-          note:
-            response.ok && binary
-              ? "respons biner, tidak dikutip"
-              : response.ok
-                ? "status 200 tetapi isi tidak cocok dengan pola yang diharapkan"
-                : `status ${response.status}`,
-        }),
+    bytes: raw.length,
+    text,
+    hash: createHash("sha1").update(raw).digest("hex"),
+    html,
+    matched: response.ok && matchesShape(target, raw, text, html) && target.marker.test(text),
   }
+}
+
+/**
+ * Apakah isi benar-benar berbentuk artefak yang diminta. Menolak halaman HTML untuk berkas yang seharusnya
+ * teks/JSON, dan menolak berkas non-ZIP untuk path APK.
+ */
+function matchesShape(target: (typeof targets)[number], raw: Buffer, text: string, html: boolean) {
+  if (raw.length === 0) return false
+  if (target.shape === "binary") {
+    if (html) return false
+    // APK adalah arsip ZIP: empat byte pertama harus "PK\x03\x04".
+    return raw.length >= minApkBytes && raw[0] === 0x50 && raw[1] === 0x4b && raw[2] === 0x03 && raw[3] === 0x04
+  }
+  if (target.shape === "html") return html
+  if (html) return false
+  if (target.shape === "json") {
+    const trimmed = text.trimStart()
+    return trimmed.startsWith("{") || trimmed.startsWith("[")
+  }
+  return true
+}
+
+/** Isi yang muncul identik di tiga path berbeda atau lebih adalah halaman fallback, bukan berkas. */
+function fallbackHashes(fetched: readonly Fetched[]) {
+  const counts = new Map<string, number>()
+  for (const entry of fetched) {
+    if (entry.status !== 200 || entry.bytes === 0) continue
+    counts.set(entry.hash, (counts.get(entry.hash) ?? 0) + 1)
+  }
+  return new Set([...counts.entries()].filter(([, count]) => count >= fallbackThreshold).map(([hash]) => hash))
+}
+
+function finalize(entry: Fetched, fallback: ReadonlySet<string>, catchAll: boolean): DeepProbe {
+  const readable = entry.matched && !fallback.has(entry.hash) && !catchAll
+  return {
+    code: entry.target.code,
+    path: entry.target.path,
+    url: entry.url,
+    status: entry.status,
+    ...(entry.contentType === undefined ? {} : { contentType: entry.contentType }),
+    bytes: entry.bytes,
+    excerpt: readable && entry.target.shape !== "binary" ? excerptOf(entry.text, entry.target.marker) : "",
+    readable,
+    ...(readable ? {} : { note: noteFor(entry, fallback, catchAll) }),
+  }
+}
+
+function noteFor(entry: Fetched, fallback: ReadonlySet<string>, catchAll: boolean) {
+  if (catchAll)
+    return "situs menjawab 200 untuk path acak (catch-all), jadi status 200 di sini tidak membuktikan berkas terbuka"
+  if (fallback.has(entry.hash))
+    return "isi identik dengan path lain: ini halaman fallback catch-all, bukan berkas yang diminta"
+  if (entry.status !== 200) return `status ${entry.status}`
+  if (entry.target.shape === "binary") return "isi bukan paket APK (bukan arsip ZIP)"
+  if (entry.html && entry.target.shape !== "html") return "yang dikirim halaman HTML, bukan berkas yang diminta"
+  if (!entry.matched) return "status 200 tetapi isi tidak cocok dengan pola yang diharapkan"
+  return "tidak diklaim"
 }
 
 /**
@@ -127,12 +247,17 @@ function excerptOf(body: string, marker: RegExp) {
     .slice(0, 600)
 }
 
-function codesFor(probes: readonly DeepProbe[]) {
-  return [...new Set(probes.filter((probe) => probe.readable).map((probe) => probe.code))].toSorted()
+function codesFor(fetched: readonly Fetched[], fallback: ReadonlySet<string>, catchAll: boolean) {
+  if (catchAll) return []
+  return [
+    ...new Set(
+      fetched.filter((entry) => entry.matched && !fallback.has(entry.hash)).map((entry) => entry.target.code),
+    ),
+  ].toSorted()
 }
 
 async function readCapped(response: Response, limit: number) {
-  if (response.body === null) return ""
+  if (response.body === null) return Buffer.alloc(0)
   const reader = response.body.getReader()
   const chunks: Buffer[] = []
   let total = 0
@@ -147,7 +272,7 @@ async function readCapped(response: Response, limit: number) {
       break
     }
   }
-  return new TextDecoder().decode(Buffer.concat(chunks))
+  return Buffer.concat(chunks)
 }
 
 /**
