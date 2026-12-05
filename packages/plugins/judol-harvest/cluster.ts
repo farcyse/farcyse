@@ -232,10 +232,20 @@ export function assess(clusters: readonly Cluster[]): ClusterAssessment[] {
     const counted = entry.classes.filter((signal) => countedSignals.has(signal))
     const strong = counted.filter((signal) => !isWeak(signal))
     const weak = counted.filter(isWeak)
+    // Berapa domain yang SENDIRI berbagi ≥2 kelas sinyal. KLASTER_3 menuntut "≥3 domain dengan ≥2 kelas
+    // sinyal", jadi menghitung kelas tingkat klaster saja tidak cukup: pada data nyata klaster 20 domain
+    // `koko5000-*` hanya punya DUA domain yang berbagi pelacak, sisanya hanya berbagi pola nama. Memberi
+    // KLASTER_3 di sana adalah klaim yang gugur saat audit.
+    const perDomain = new Map<string, Set<SignalClass>>()
+    for (const edge of entry.edges)
+      if (countedSignals.has(edge.signal))
+        for (const domain of [edge.a, edge.b])
+          perDomain.set(domain, new Set([...(perDomain.get(domain) ?? []), edge.signal]))
+    const multiClass = [...perDomain.values()].filter((set) => set.size >= 2).length
     const codes: string[] = []
     if (strong.length >= 1) codes.push("KLASTER_SIG1")
     if (strong.length >= 2) codes.push("KLASTER_SIG2")
-    if (entry.domains.length >= 3 && strong.length >= 2) codes.push("KLASTER_3")
+    if (multiClass >= 3 && strong.length >= 2) codes.push("KLASTER_3")
     if (entry.domains.length >= 10) codes.push("KLASTER_10")
     const problem =
       strong.length === 0

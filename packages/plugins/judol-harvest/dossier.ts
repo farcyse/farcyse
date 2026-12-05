@@ -260,12 +260,26 @@ function clusterCodesOf(file: CaseFile) {
   const strong = new Set<SignalClass>()
   for (const signal of sharedSignals)
     if (signal !== "nameserver" && signal !== "ip" && signal !== "asn" && signal !== "content") strong.add(signal)
+  // KLASTER_3 menuntut ">=3 domain dengan >=2 kelas sinyal", bukan sekadar klaster bertiga yang punya dua
+  // kelas secara keseluruhan. Pada data nyata klaster `koko5000-*` berisi 20 domain, tetapi hanya dua yang
+  // berbagi pelacak; sisanya hanya berbagi pola nama. Menghitung baris akan memberi KLASTER_3 yang salah.
+  const multiClass =
+    file.cluster.shared === undefined
+      ? rows.length
+      : rows.filter(
+          (row) => row.classes.filter((signal) => strong.has(signal) && !isWeakSignal(signal)).length >= 2,
+        ).length
   return [
     ...(strong.size >= 1 ? ["KLASTER_SIG1"] : []),
     ...(strong.size >= 2 ? ["KLASTER_SIG2"] : []),
-    ...(rows.length >= 3 && strong.size >= 2 ? ["KLASTER_3"] : []),
+    ...(multiClass >= 3 && strong.size >= 2 ? ["KLASTER_3"] : []),
     ...(rows.length >= 10 ? ["KLASTER_10"] : []),
   ]
+}
+
+/** Sinyal lemah (NS/IP/ASN) tidak pernah dihitung sebagai kelas klaster yang sah (Bagian 6.3). */
+function isWeakSignal(signal: SignalClass) {
+  return signal === "nameserver" || signal === "ip" || signal === "asn"
 }
 
 /** Nama jalur tindakan -> item_code. Nama bebas supaya tabel tindakan tetap terbaca manusia. */
