@@ -215,7 +215,10 @@ export function sourcedClaims(file: CaseFile): SourcedClaim[] {
     ? []
     : trackers.filter((tracker) => !borrowedValues.has(`${tracker.kind}:${tracker.id}`))
   if (ownTrackers.length > 0) add("ADS_NETWORK", "ads")
-  if ((file.ads?.redirects?.length ?? 0) >= 2) add("ADS_REDIRECT", "ads")
+  // ADS_REDIRECT menuntut "rantai redirect IKLAN ke mirror". Redirect `http://situs` -> `https://www.situs`
+  // adalah kanonikalisasi, bukan iklan, dan bukan mirror: tujuannya domain yang sama. Pada data nyata itulah
+  // satu-satunya "rantai" yang terlihat, jadi klaim ADS_REDIRECT dari situ akan dikoreksi saat audit.
+  if (adRedirectChain(file.ads?.redirects)) add("ADS_REDIRECT", "ads")
   if (ownTrackers.length >= 2) add("ADS_AUDIT", "ads")
   if (file.deep?.probes.some((probe) => probe.code === "ADS_STORE" && probe.readable) === true) add("ADS_STORE", "deep")
 
@@ -293,6 +296,32 @@ function clusterCodesOf(file: CaseFile) {
     ...(multiClass >= 3 && strong.size >= 2 ? ["KLASTER_3"] : []),
     ...(rows.length >= 10 ? ["KLASTER_10"] : []),
   ]
+}
+
+/**
+ * Apakah rantai redirect ini benar-benar iklan ke mirror, bukan sekadar kanonikalisasi.
+ *
+ * Tiga syarat, semuanya harus dipenuhi:
+ *   1. Ada minimal dua hop (asal -> tujuan antara -> tujuan akhir).
+ *   2. Hop terakhir menuju domain LAIN, bukan domain yang sama dengan bentuk berbeda. `koko5000-ax.com` ke
+ *      `www.koko5000-ax.com` adalah kanonikalisasi dan tidak membuktikan apa pun.
+ *   3. Ada jejak iklan di salah satu hop: penyingkat, parameter klik, atau jaringan iklan.
+ */
+function adRedirectChain(redirects: readonly string[] | undefined) {
+  if (redirects === undefined || redirects.length < 2) return false
+  const last = redirects[redirects.length - 1]
+  const first = redirects[0]
+  if (last === undefined || first === undefined) return false
+  const hostOf = (value: string) => {
+    const parsed = new URL(value).hostname.toLowerCase().replace(/^www\./u, "")
+    return parsed.split(".").slice(-2).join(".")
+  }
+  if (hostOf(first) === hostOf(last)) return false
+  return redirects.some((hop) =>
+    /(?:bit\.ly|tinyurl|t\.co|go\.link|l\.facebook\.com|l\.instagram\.com|s\.id|short\.link|linktree|adsterra|propeller|clickadu|popads|exoclick|juicyads)/iu.test(
+      hop,
+    ) || /(?:[?&](?:clickid|utm_source|utm_medium|utm_campaign|gclid|fbclid)=)/iu.test(hop),
+  )
 }
 
 /** Sinyal lemah (NS/IP/ASN) tidak pernah dihitung sebagai kelas klaster yang sah (Bagian 6.3). */
