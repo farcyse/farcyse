@@ -66,6 +66,14 @@ export type CaseFile = {
     readonly registrar?: string
     readonly registrarCreated?: string
     readonly redirects?: readonly string[]
+    /**
+     * Permalink arsip halaman (Wayback, archive.today, atau unggahan sendiri).
+     *
+     * EVID_ACTIVE menyebut "permalink arsip" sebagai salah satu unsurnya, dan arsip juga satu-satunya cara
+     * panitia memeriksa isi halaman setelah situsnya hilang atau berubah. Tanpa kolom ini, klaim EVID_ACTIVE
+     * akan berdiri tanpa salah satu unsurnya.
+     */
+    readonly archives?: readonly string[]
   }
   judol?: {
     readonly keywords?: readonly string[]
@@ -532,6 +540,7 @@ function layout(file: CaseFile, json: ClaimsFile) {
         ["MX", (file.active.mx ?? []).join(", ") || "(tidak ada)"],
         ["Registrar", file.active.registrar ?? "(tidak terbaca)"],
         ["Registrasi domain", file.active.registrarCreated ?? "(tidak terbaca)"],
+        ["Permalink arsip", (file.active.archives ?? []).join("\n") || "(belum diarsipkan)"],
         ["Diambil", `${file.checkedAt} (UTC)`],
       ],
       [110, contentWidth - 110],

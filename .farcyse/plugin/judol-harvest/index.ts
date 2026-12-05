@@ -726,6 +726,10 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
           notDone: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
             description: "Yang sengaja tidak dikerjakan, supaya tidak terlihat seperti kelalaian.",
           }),
+          archives: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+            description:
+              "Permalink arsip halaman seed (Wayback, archive.today, atau unggahan sendiri). EVID_ACTIVE menyebutnya sebagai unsur bukti, dan ini satu-satunya cara panitia memeriksa halaman setelah situsnya berubah atau hilang.",
+          }),
           toolsUsed: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: "Alat yang dipakai." }),
         }),
         execute: async (input) => {
@@ -746,6 +750,7 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
           }
           if (input.actions !== undefined) caseFile.actions = input.actions
           if (input.notDone !== undefined) caseFile.notDone = input.notDone
+          if (input.archives !== undefined && caseFile.active !== undefined) caseFile.active = { ...caseFile.active, archives: input.archives }
           if (input.toolsUsed !== undefined) caseFile.toolsUsed = input.toolsUsed
           caseFile.aiUsed = await aiUsedLines(directory)
 
@@ -760,6 +765,7 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
             input.mirrors !== undefined ||
             input.actions !== undefined ||
             input.notDone !== undefined ||
+            input.archives !== undefined ||
             input.toolsUsed !== undefined
           if (changed) await saveCase(directory, caseFile)
 
@@ -1374,6 +1380,10 @@ function readiness(file: CaseFile, result: DossierResult, domain: string) {
     )
   if (result.unknown.length > 0) problems.push(`Kode tidak dikenal: ${result.unknown.join(", ")}.`)
   if (file.active === undefined) problems.push("Belum ada bukti situs aktif; jalankan judol_recon.")
+  else if ((file.active.archives ?? []).length === 0)
+    problems.push(
+      "Permalink arsip belum diisi, padahal EVID_ACTIVE menyebutnya sebagai unsur bukti dan arsip satu-satunya cara panitia memeriksa halaman setelah situs berubah. Arsipkan halaman seed lalu isi `archives` di judol_case.",
+    )
 
   // Kelengkapan isi, bukan format. Tanpa ini dossier untuk domain biasa (mis. example.com) tetap dilaporkan
   // "siap submit" hanya karena formatnya benar, padahal tidak ada satu pun elemen judol yang bisa diklaim.
