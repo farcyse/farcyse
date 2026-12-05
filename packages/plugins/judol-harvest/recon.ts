@@ -217,10 +217,15 @@ const infraHosts = new Set([
  *      pihak ketiga, sehingga operator yang memasang GTM sendiri ikut kehilangan buktinya.
  */
 async function borrowedSignalsIn(pageUrl: string, html: string, trackers: readonly Tracker[], timeoutMs: number) {
+  // Rujukan dihitung per host penuh, bukan per domain terdaftar. Ini penting untuk mirror merek yang
+  // di-host di platform bersama: `akses-resmi-terbaru-koko5000.pages.dev` adalah mirror merek itu sendiri,
+  // tetapi setelah dilipat ke domain terdaftar ia menjadi `pages.dev` dan nama mereknya hilang — sehingga
+  // seluruh pelacak asli operator ikut dibuang. Subdomain tetap dilipat untuk host lain supaya
+  // `static.teepublic.com` dan `assets.teepublic.com` dihitung sebagai satu pemilik template.
   const hosts = new Map<string, number>()
   for (const match of html.toLowerCase().matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)) {
-    const host = registeredDomain((match[1] as string).replace(/^www\./u, ""))
-    hosts.set(host, (hosts.get(host) ?? 0) + 1)
+    const full = (match[1] as string).replace(/^www\./u, "")
+    hosts.set(full, (hosts.get(full) ?? 0) + 1)
   }
   const own = registeredDomain(new URL(pageUrl).hostname.replace(/^www\./u, ""))
   // Nama merek: `koko5000-ax.com` -> `koko5000`. Host lain yang memuat nama itu adalah mirror merek yang
@@ -230,15 +235,18 @@ async function borrowedSignalsIn(pageUrl: string, html: string, trackers: readon
   // dan pada uji pertama `w3.org` sempat dilaporkan sebagai pemilik template.
   const namespace = new Set(["w3.org", "purl.org", "schema.org", "xmlns.com", "ogp.me"])
 
-  const templateHosts = [...hosts.entries()]
-    .filter(
-      ([host, count]) =>
-        count >= 20 &&
-        host !== own &&
-        !namespace.has(host) &&
-        !infraHosts.has(host) &&
-        !(brand.length >= 4 && host.includes(brand)),
-    )
+  // Kumpulkan per domain terdaftar, dengan syarat setiap host penuh yang menyumbang lolos saringan.
+  const byRegistered = new Map<string, number>()
+  for (const [full, count] of hosts) {
+    const registered = registeredDomain(full)
+    const isOwn = registered === own
+    const isBrandMirror = brand.length >= 4 && full.includes(brand)
+    if (isOwn || isBrandMirror || namespace.has(registered) || infraHosts.has(registered)) continue
+    byRegistered.set(registered, (byRegistered.get(registered) ?? 0) + count)
+  }
+
+  const templateHosts = [...byRegistered.entries()]
+    .filter(([, count]) => count >= 20)
     .toSorted((a, b) => b[1] - a[1])
   if (templateHosts.length === 0) return []
 

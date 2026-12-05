@@ -174,6 +174,14 @@ function decodeEntities(value: string) {
 }
 
 /**
+ * Batas baca body. Situs judol sering berupa satu halaman beberapa megabyte dengan menu dan teks promosi di
+ * bagian akhir dokumen; batas 200 KB membuat `judol_probe` menilai halaman seperti itu "0/100 · lemah"
+ * padahal kata kunci judolnya benar-benar terpampang. Pada `koko5000-ax.com` kata pertama muncul di byte
+ * 1.961.892. Batasnya disamakan dengan `recon.ts` supaya kedua jalur melihat halaman yang sama.
+ */
+const maxBodyBytes = 8_000_000
+
+/**
  * GET read-only ke halaman publik. Tidak mengirim POST, tidak memakai cookie, tidak menjalankan JS.
  * Body dibatasi supaya satu halaman besar tidak menghabiskan memori selama batch.
  */
@@ -184,7 +192,7 @@ export async function fetchBounded(target: string, timeoutMs = 15_000): Promise<
     headers: { "User-Agent": "Mozilla/5.0 (compatible; farcyse-judol-check/1.0)", Accept: "text/html,*/*;q=0.8" },
   }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
   if (response instanceof Error) return { error: response.message }
-  const body = await readCapped(response, 200_000)
+  const body = await readCapped(response, maxBodyBytes)
   return {
     status: response.status,
     finalUrl: response.url || target,
