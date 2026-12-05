@@ -5,6 +5,7 @@ import { clusterCap, item, score } from "./items.js"
 import { paymentCodes, type PaymentMap } from "./payments.js"
 import { buildPdf, pageHeight, pageWidth, wrap, type Color, type Font, type Item } from "./pdf.js"
 import type { DeepReport } from "./deep.js"
+import { templateUnverified } from "./recon.js"
 import type { BorrowedSignal, Tracker } from "./recon.js"
 
 /**
@@ -205,8 +206,14 @@ export function sourcedClaims(file: CaseFile): SourcedClaim[] {
   // Pelacak milik template pihak ketiga tidak dihitung sebagai bukti operator. Pada `koko5000-a1.com`,
   // seluruh pelacak yang terlihat (GTM-KL7BC3L, UA-39467830-1) milik teepublic.com; mengklaim ADS_NETWORK
   // dari situ berarti mengklaim aktivitas iklan TeePublic sebagai milik situs judol.
+  //
+  // Hal yang sama berlaku saat kepemilikan tidak bisa diperiksa: halaman yang menyalin bonanza.com tidak bisa
+  // dibandingkan dengan halaman aslinya (403), jadi ID di sana mungkin milik Bonanza.
   const borrowedValues = new Set((file.ads?.borrowed ?? []).map((entry) => entry.value))
-  const ownTrackers = trackers.filter((tracker) => !borrowedValues.has(`${tracker.kind}:${tracker.id}`))
+  const unverified = templateUnverified(file.ads?.borrowed)
+  const ownTrackers = unverified
+    ? []
+    : trackers.filter((tracker) => !borrowedValues.has(`${tracker.kind}:${tracker.id}`))
   if (ownTrackers.length > 0) add("ADS_NETWORK", "ads")
   if ((file.ads?.redirects?.length ?? 0) >= 2) add("ADS_REDIRECT", "ads")
   if (ownTrackers.length >= 2) add("ADS_AUDIT", "ads")

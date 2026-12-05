@@ -45,6 +45,15 @@ export type BorrowedSignal = {
   readonly value: string
   /** Domain pemilik template, misalnya teepublic.com. */
   readonly owner: string
+  /**
+   * Hanya untuk `kind: "asset"`: halaman pemilik template berhasil diambil dan diperiksa.
+   *
+   * Perbedaan ini menentukan boleh-tidaknya pelacak halaman dipakai. Kalau halaman pemilik terbaca dan ID
+   * pelacak TIDAK ada di sana, ID itu terbukti bukan milik template — jadi milik operator dan harus
+   * dipertahankan. Kalau halaman pemilik tidak terbaca (bonanza.com menjawab 403), kepemilikan ID tidak
+   * terbukti sama sekali, sehingga ID tidak boleh dipakai sebagai sinyal.
+   */
+  readonly checked?: boolean
 }
 
 export type Tracker = {
@@ -195,6 +204,13 @@ const infraHosts = new Set([
   "youtube.com",
   "facebook.net",
   "jquery.com",
+  // CDN gambar dan media: rujukannya banyak, tetapi tidak pernah menjadi pemilik template.
+  "pinimg.com",
+  "fbcdn.net",
+  "cdninstagram.com",
+  "akamaihd.net",
+  "cloudinary.com",
+  "imgix.net",
 ])
 
 /**
@@ -250,21 +266,48 @@ async function borrowedSignalsIn(pageUrl: string, html: string, trackers: readon
     .toSorted((a, b) => b[1] - a[1])
   if (templateHosts.length === 0) return []
 
-  const borrowed: BorrowedSignal[] = templateHosts.map(([host, count]) => ({
+  // Buktikan pelacak mana yang benar-benar milik pemilik template, bukan menebak.
+  //
+  // Kalau halaman pemilik tidak bisa diambil (bonanza.com menjawab 403), kepemilikan pelacak TIDAK terbukti
+  // dan tidak ada yang boleh ditandai. Sebelumnya semua pelacak dibiarkan lolos, sehingga empat domain yang
+  // menyalin bonanza.com tampak berbagi tiga ID milik Bonanza dan mendapat sinyal klaster palsu. Lebih baik
+  // kehilangan sinyal yang sah daripada mengklaim sinyal yang tidak bisa dipertahankan saat audit.
+  const templateHost = templateHosts[0]![0]
+  const ownerHtml = await ownerPageHtml(templateHost, timeoutMs)
+  // `checked` menandai bahwa halaman pemilik benar-benar terbaca. Tanpa tanda ini, "tidak ada pelacak yang
+  // ditandai" tidak bisa dibedakan dari "halaman pemilik tidak bisa diperiksa", dan dua keadaan itu
+  // membutuhkan perlakuan yang berlawanan.
+  const assetSignals: BorrowedSignal[] = templateHosts.map(([host, count]) => ({
     kind: "asset" as const,
     value: `${count} rujukan ke ${host}`,
     owner: host,
+    checked: host === templateHost && ownerHtml !== undefined,
   }))
-
-  // Buktikan pelacak mana yang benar-benar milik pemilik template, bukan menebak.
-  const templateHost = templateHosts[0]![0]
-  const ownerHtml = await ownerPageHtml(templateHost, timeoutMs)
-  if (ownerHtml === undefined) return borrowed
+  if (ownerHtml === undefined) return assetSignals
   for (const tracker of trackers)
     if (ownerHtml.includes(tracker.id))
-      borrowed.push({ kind: "tracker", value: `${tracker.kind}:${tracker.id}`, owner: templateHost })
+      assetSignals.push({ kind: "tracker", value: `${tracker.kind}:${tracker.id}`, owner: templateHost })
 
-  return borrowed
+  return assetSignals
+}
+
+/**
+ * Apakah pelacak halaman ini TIDAK boleh dipakai sebagai sinyal karena kepemilikannya tidak terbukti.
+ *
+ * Tiga keadaan, dan hanya satu yang membuang pelacak:
+ *   1. Tanpa tuduhan template: pelacak dipakai apa adanya.
+ *   2. Halaman pemilik template terbaca, dan ID pelacak TIDAK ada di sana: ID itu terbukti bukan milik
+ *      template, jadi milik operator. Pelacak DIPERTAHANKAN — ini justru bukti terkuat, karena ID yang sama
+ *      muncul di dua template berbeda tanpa ada di halaman pemiliknya (`G-404GXE7LR3`).
+ *   3. Halaman pemilik template tidak terbaca (bonanza.com menjawab 403): kepemilikan ID tidak terbukti sama
+ *      sekali, sehingga pelacak dibuang. Tanpa ini, empat domain yang menyalin bonanza.com tampak berbagi tiga
+ *      ID milik Bonanza dan mendapat sinyal klaster palsu.
+ */
+export function templateUnverified(borrowed: readonly BorrowedSignal[] | undefined) {
+  if (borrowed === undefined) return false
+  const checked = borrowed.some((entry) => entry.kind === "asset" && entry.checked === true)
+  const hasAsset = borrowed.some((entry) => entry.kind === "asset")
+  return hasAsset && !checked
 }
 
 /** Halaman beranda pemilik template, di-cache supaya satu klaster tidak mengambil host yang sama berulang. */

@@ -13,7 +13,7 @@ import { download } from "./download.js"
 import { maxImport, presetUrl, presets } from "./sources.js"
 import { assess, cluster, namePatternOf, registeredDomain, type DomainSignals } from "./cluster.js"
 import { deepProbe, escalate } from "./deep.js"
-import { asnFacts, certificateFacts, dnsFacts, fingerprint, registrarOf } from "./recon.js"
+import { asnFacts, certificateFacts, dnsFacts, fingerprint, registrarOf, templateUnverified } from "./recon.js"
 import { extractPayments, paymentCodes } from "./payments.js"
 import { allItems, clusterCap, score } from "./items.js"
 import { categoryLiterals, loadCase, renderDossier, saveCase, type CaseFile, type DossierResult } from "./dossier.js"
@@ -440,13 +440,18 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
             // ID pelacak dan favicon pemilik template ikut tersalin.
             const borrowed = new Set((facts.borrowed ?? []).map((entry) => entry.value))
             const templateOwned = (facts.borrowed?.length ?? 0) > 0
-            const ownTrackers = facts.trackers
-              .map((entry) => `${entry.kind}:${entry.id}`)
-              .filter((value) => !borrowed.has(value))
+            // Pelacak pada halaman yang menyalin template hanya boleh dipakai sebagai sinyal bila
+            // kepemilikannya benar-benar diperiksa. Kalau halaman pemilik tidak bisa diambil (bonanza.com
+            // menjawab 403), ID itu bisa saja milik template, dan memakainya akan menggabungkan domain yang
+            // tidak berhubungan.
+            const unverified = templateUnverified(facts.borrowed)
+            const ownTrackers = unverified
+              ? []
+              : facts.trackers.map((entry) => `${entry.kind}:${entry.id}`).filter((value) => !borrowed.has(value))
             if (templateOwned) {
               const owner = facts.borrowed?.[0]?.owner ?? "pihak ketiga"
               templateNotes.push(
-                `${domain}: ${facts.borrowed?.length ?? 0} sinyal berasal dari template ${owner} dan tidak dipakai untuk klaster (${(facts.borrowed ?? []).map((entry) => entry.value).slice(0, 3).join(", ")}).`,
+                `${domain}: ${facts.borrowed?.length ?? 0} sinyal berasal dari template ${owner} dan tidak dipakai untuk klaster (${(facts.borrowed ?? []).map((entry) => entry.value).slice(0, 3).join(", ")}).${unverified ? ` Halaman pemilik ${owner} tidak bisa diperiksa, jadi pelacaknya juga dibuang karena kepemilikannya tidak terbukti.` : ""}`,
               )
             }
             signals.push({
