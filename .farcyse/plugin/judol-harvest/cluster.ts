@@ -28,7 +28,14 @@ export type DomainSignals = {
   readonly domain: string
   readonly favicon?: string
   readonly trackers?: readonly string[]
-  readonly certificateNames?: readonly string[]
+  /**
+   * Sidik jari sertifikat TLS (SHA-256), bukan daftar nama SAN.
+   *
+   * Daftar nama SAN hampir selalu berisi domain itu sendiri, jadi dua domain berbeda tidak mungkin berbagi
+   * nilai dan sinyal ini tidak pernah menyatukan apa pun. Sidik jari sertifikat yang sama adalah bukti kuat
+   * bahwa sertifikat yang dipasang memang satu, dan panitia bisa memeriksanya dengan `openssl s_client`.
+   */
+  readonly certificate?: string
   readonly apk?: string
   readonly nameservers?: readonly string[]
   readonly ip?: string
@@ -122,7 +129,7 @@ function collectEdges(signals: readonly DomainSignals[]) {
     connect("favicon", value, domains)
   for (const [value, domains] of group((entry) => entry.trackers))
     connect("tracker", value, domains)
-  for (const [value, domains] of group((entry) => entry.certificateNames))
+  for (const [value, domains] of group((entry) => (entry.certificate === undefined ? undefined : [entry.certificate])))
     connect("certificate", value, domains)
   for (const [value, domains] of group((entry) => (entry.apk === undefined ? undefined : [entry.apk])))
     connect("apk", value, domains)
@@ -160,7 +167,7 @@ function sharesSecondSignal(a: DomainSignals, b: DomainSignals) {
     left !== undefined && right !== undefined && left.some((value) => right.includes(value))
   if (a.favicon !== undefined && a.favicon === b.favicon) return true
   if (shared(a.trackers, b.trackers)) return true
-  if (shared(a.certificateNames, b.certificateNames)) return true
+  if (a.certificate !== undefined && a.certificate === b.certificate) return true
   if (a.apk !== undefined && a.apk === b.apk) return true
   if (a.content !== undefined && a.content === b.content) return true
   if (a.namePattern !== undefined && a.namePattern === b.namePattern) return true

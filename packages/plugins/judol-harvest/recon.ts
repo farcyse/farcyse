@@ -8,6 +8,9 @@
  * menjadi dasar klaim.
  */
 
+import { Resolver } from "node:dns/promises"
+import { connect } from "node:tls"
+
 export type Fingerprint = {
   readonly url: string
   readonly finalUrl: string
@@ -188,50 +191,80 @@ async function readCapped(response: Response, limit: number) {
 }
 
 /**
- * DNS dan ASN lewat DNS-over-HTTPS publik. Dipakai karena `fetch` tidak bisa query record, dan DoH tidak
- * memerlukan dependensi. Keduanya sumber terbuka yang disebut handbook Bagian 8 butir 2.
+ * DNS lewat resolver sistem, bukan DNS-over-HTTPS.
+ *
+ * Versi pertama memakai dns.google dan cloudflare-dns.com. Diuji dari sandbox lomba, kedua host itu tidak bisa
+ * di-resolve sama sekali (`getaddrinfo ENOTFOUND`), sehingga setiap pemeriksaan mengembalikan A/NS/MX kosong dan
+ * EVID_ACTIVE kehilangan IP, ASN, dan nameserver tanpa satu pun pesan kesalahan. Resolver sistem sendiri bekerja
+ * (`example.com` ter-resolve), jadi modul `dns` Node dipakai langsung: tanpa dependensi, tanpa layanan pihak
+ * ketiga yang bisa mati.
+ *
+ * AAAA ikut diambil karena banyak situs judol duduk di belakang Cloudflare dan hanya punya alamat IPv6 di
+ * sebagian jaringan. Tanpa AAAA, domain seperti itu tampak tidak punya IP sama sekali.
  */
 export type DnsFacts = {
   readonly a: readonly string[]
+  readonly aaaa: readonly string[]
   readonly ns: readonly string[]
   readonly mx: readonly string[]
   readonly cname?: string
 }
 
 export async function dnsFacts(domain: string, timeoutMs = 10_000): Promise<DnsFacts> {
-  const query = async (type: string) => {
-    const url = `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${type}`
-    const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }).catch(() => undefined)
-    if (response === undefined || !response.ok) return []
-    const payload: unknown = await response.json().catch(() => undefined)
-    if (typeof payload !== "object" || payload === null) return []
-    const answers = (payload as { Answer?: unknown }).Answer
-    if (!Array.isArray(answers)) return []
-    return answers.flatMap((answer) => {
-      if (typeof answer !== "object" || answer === null) return []
-      const data = (answer as { data?: unknown }).data
-      return typeof data === "string" ? [data.replace(/\.$/u, "")] : []
-    })
+  const resolver = new Resolver({ timeout: Math.min(timeoutMs, 8_000), tries: 2 })
+  const ask = <T>(run: () => Promise<T[]>) => run().catch(() => [] as T[])
+  const [a, aaaa, ns, mx, cname] = await Promise.all([
+    ask(() => resolver.resolve4(domain)),
+    ask(() => resolver.resolve6(domain)),
+    ask(() => resolver.resolveNs(domain)),
+    ask(() => resolver.resolveMx(domain)),
+    ask(() => resolver.resolveCname(domain)),
+  ])
+  return {
+    a,
+    aaaa,
+    ns,
+    mx: mx.map((entry) => entry.exchange.replace(/\.$/u, "")),
+    ...(cname[0] === undefined ? {} : { cname: cname[0] }),
   }
-  const [a, ns, mx, cname] = await Promise.all([query("A"), query("NS"), query("MX"), query("CNAME")])
-  return { a, ns, mx, ...(cname[0] === undefined ? {} : { cname: cname[0] }) }
 }
 
 /**
- * ASN dan organisasi pemilik IP, lewat RDAP publik. Dipakai untuk EVID_ACTIVE ("header, IP, ASN").
+ * ASN dan nama pemilik IP lewat Team Cymru (TXT DNS), bukan RDAP.
+ *
+ * RDAP dipakai versi pertama dan hasilnya menyesatkan: untuk IPv6 ia mengembalikan handle jaringan seperti
+ * `NET6-2606-4700-1`, dan untuk IPv4 sebuah rentang seperti `188.114.96.0 - 188.114.99.255` — bukan nomor AS.
+ * Menampilkan itu sebagai "ASN" di dossier adalah klaim yang salah. Cymru menjawab nomor AS sungguhan beserta
+ * nama pemiliknya lewat DNS biasa, dan `AS13335` adalah bentuk yang dipakai handbook serta bisa dicek panitia.
  */
-export async function asnFacts(ip: string, timeoutMs = 10_000) {
-  const response = await fetch(`https://rdap.org/ip/${encodeURIComponent(ip)}`, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { Accept: "application/rdap+json" },
-  }).catch(() => undefined)
-  if (response === undefined || !response.ok) return undefined
-  const payload: unknown = await response.json().catch(() => undefined)
-  if (typeof payload !== "object" || payload === null) return undefined
-  const record = payload as { handle?: unknown; name?: unknown; startAutnum?: unknown }
-  const handle = typeof record.handle === "string" ? record.handle : undefined
-  const name = typeof record.name === "string" ? record.name : undefined
-  return handle === undefined && name === undefined ? undefined : { asn: handle, name }
+export async function asnFacts(ip: string, timeoutMs = 8_000) {
+  const resolver = new Resolver({ timeout: Math.min(timeoutMs, 8_000), tries: 2 })
+  const query = ip.includes(":") ? `${ipv6Nibbles(ip)}.origin6.asn.cymru.com` : `${ipv4Reversed(ip)}.origin.asn.cymru.com`
+  const answer = await resolver
+    .resolveTxt(query)
+    .then((records) => records[0]?.join("") ?? "")
+    .catch(() => "")
+  // Bentuk jawaban: "13335 | 188.114.96.0/24 | US | ripencc | 2012-09-07"
+  const asn = /^(\d{1,10})\s*\|/u.exec(answer)?.[1]
+  if (asn === undefined) return undefined
+  const owner = await resolver
+    .resolveTxt(`AS${asn}.asn.cymru.com`)
+    .then((records) => records[0]?.join("").split("|")[4]?.trim())
+    .catch(() => undefined)
+  return { asn: `AS${asn}`, ...(owner === undefined || owner.length === 0 ? {} : { name: owner }) }
+}
+
+function ipv4Reversed(ip: string) {
+  return ip.split(".").reverse().join(".")
+}
+
+/** IPv6 diperluas ke delapan grup 4 digit lalu dibalik per nibble, sesuai format yang diminta Cymru. */
+function ipv6Nibbles(ip: string) {
+  const [head, tail = ""] = ip.split("::")
+  const left = head.split(":").filter((group) => group.length > 0)
+  const right = tail.split(":").filter((group) => group.length > 0)
+  const groups = [...left, ...Array.from({ length: 8 - left.length - right.length }, () => "0"), ...right]
+  return [...groups.map((group) => group.padStart(4, "0")).join("")].reverse().join(".")
 }
 
 /**
@@ -276,15 +309,68 @@ function vcardName(vcard: unknown) {
 }
 
 /**
- * Nama di SAN sertifikat, lewat crt.sh. Handbook Bagian 8 butir 4 menyebut SAN sertifikat sebagai sinyal
- * klaster, dan satu sertifikat yang memuat beberapa domain adalah bukti kuat bahwa operatornya sama: sertifikat
- * tidak bisa dipakai domain lain tanpa sengaja.
+ * Identitas sertifikat TLS yang benar-benar disajikan situs.
  *
- * crt.sh sering lambat dan kadang membalas 502. Kegagalan di sini bukan kegagalan tool: hasilnya kosong, dan
- * klaster tetap bisa dibentuk dari sinyal lain. Batas 20 detik dipilih karena query `%.domain` memaksa
- * pemindaian seluruh log transparansi.
+ * Handbook Bagian 8 butir 4 menyebut sertifikat sebagai sinyal klaster. Versi pertama mengambil daftar nama dari
+ * crt.sh, dan itu keliru dalam dua hal:
+ *
+ * 1. Nilainya adalah nama di bawah domain itu sendiri (`*.slot123.xyz`, `slot123.xyz`). Dua domain berbeda tidak
+ *    mungkin berbagi nilai seperti itu, sehingga sinyal `certificate` tidak pernah bisa menyatukan apa pun.
+ * 2. crt.sh diuji dari sandbox: untuk `daftarvoctoto.com` ia mengembalikan `[]`, dan untuk `example.com` ia
+ *    timeout. Sinyal klaster tidak boleh bergantung pada layanan yang tidak menjawab.
+ *
+ * Yang dipakai sekarang adalah sidik jari sertifikat (SHA-256 dari DER) ditambah penerbitnya, dibaca langsung
+ * dari koneksi TLS. Dua domain yang menyajikan sertifikat yang sama hampir pasti satu operator, dan panitia bisa
+ * memeriksanya sendiri dengan `openssl s_client`. Nama SAN tetap dikembalikan untuk dossier, tetapi tidak dipakai
+ * sebagai nilai klaster karena isinya hampir selalu domain itu sendiri.
+ *
+ * crt.sh tetap dicoba sebagai cadangan bila koneksi TLS gagal, karena daftar sertifikat lama bisa memuat domain
+ * lain milik operator yang sama.
  */
-export async function certificateNames(domain: string, timeoutMs = 20_000) {
+export type CertificateFacts = {
+  /** SHA-256 sidik jari sertifikat; dipakai sebagai nilai sinyal klaster. */
+  readonly fingerprint?: string
+  readonly issuer?: string
+  /** Nama di SAN, untuk dossier. Tidak dipakai sebagai nilai klaster. */
+  readonly names: readonly string[]
+  readonly source: "tls" | "crt.sh" | "none"
+}
+
+export async function certificateFacts(domain: string, timeoutMs = 15_000): Promise<CertificateFacts> {
+  const presented = await presentedCertificate(domain, timeoutMs)
+  if (presented !== undefined) return presented
+  return { names: await namesFromCrtSh(domain, timeoutMs), source: "none" }
+}
+
+function presentedCertificate(hostname: string, timeoutMs: number) {
+  return new Promise<CertificateFacts | undefined>((resolve) => {
+    const socket = connect({ host: hostname, port: 443, servername: hostname, timeout: timeoutMs }, () => {
+      const certificate = socket.getPeerCertificate()
+      socket.end()
+      const san: string = certificate.subjectaltname ?? ""
+      // Wildcard dibuang dari daftar nama: `*.slot123.xyz` tidak membuktikan apa pun tentang domain lain.
+      const names = san
+        .split(",")
+        .map((part: string) => part.trim())
+        .filter((part: string) => part.startsWith("DNS:"))
+        .map((part: string) => part.slice(4).toLowerCase())
+        .filter((name: string) => !name.startsWith("*."))
+      resolve({
+        ...(certificate.fingerprint256 === undefined ? {} : { fingerprint: certificate.fingerprint256 }),
+        ...(certificate.issuer?.O === undefined ? {} : { issuer: certificate.issuer.O }),
+        names,
+        source: "tls",
+      })
+    })
+    socket.on("error", () => resolve(undefined))
+    socket.on("timeout", () => {
+      socket.destroy()
+      resolve(undefined)
+    })
+  })
+}
+
+async function namesFromCrtSh(domain: string, timeoutMs: number) {
   const url = `https://crt.sh/?q=${encodeURIComponent(`%.${domain}`)}&output=json&exclude=expired`
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }).catch(() => undefined)
   if (response === undefined || !response.ok) return []
@@ -295,8 +381,6 @@ export async function certificateNames(domain: string, timeoutMs = 20_000) {
     const value = (entry as { name_value?: unknown }).name_value
     return typeof value === "string" ? value.split("\n") : []
   })
-  // Wildcard dibuang: `*.slot123.xyz` tidak membuktikan apa pun tentang domain lain, dan menyamakan wildcard
-  // dari penerbit berbeda akan menggabungkan klaster yang sebenarnya terpisah.
   return [...new Set(names.map((name) => name.trim().toLowerCase()).filter((name) => name.length > 0 && !name.startsWith("*.")))]
 }
 

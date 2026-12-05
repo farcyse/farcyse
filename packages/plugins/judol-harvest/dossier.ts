@@ -249,7 +249,7 @@ export function claimsFileOf(file: CaseFile, claims: readonly Claim[]): ClaimsFi
     found_at: file.foundAt,
     claims,
     cluster_claim: (file.cluster?.domains ?? []).slice(0, 12).map((row) => row.domain),
-    tools_used: file.toolsUsed ?? ["curl", "DNS-over-HTTPS", "RDAP", "Lightpanda"],
+    tools_used: file.toolsUsed ?? ["curl", "resolver DNS sistem (A/AAAA/NS/MX)", "Team Cymru (ASN)", "TLS (sidik jari sertifikat)", "Lightpanda"],
     ai_used: file.aiUsed ?? [],
     ...(file.contact === undefined ? {} : { contact: file.contact }),
   }

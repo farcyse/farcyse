@@ -20,7 +20,7 @@ Plugin ini membawa skill `judol-harvest` yang berisi aturan lomba lengkap: katal
 
 | Tool | Kegunaan |
 | --- | --- |
-| `judol_recon` | Header HTTP, IP, ASN, NS, MX, registrar, favicon mmh3, ID pelacak, rantai redirect, SAN sertifikat. Mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`. |
+| `judol_recon` | Header HTTP, IP (A/AAAA), ASN, NS, MX, registrar, sidik jari sertifikat TLS, favicon mmh3, ID pelacak, rantai redirect. Mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`. |
 | `judol_cluster` | Kelompokkan domain memakai sinyal yang diakui handbook, lalu hitung `KLASTER_*` yang benar-benar didukung. |
 | `judol_payments` | Ekstrak rekening bank, e-wallet, QRIS/NMID, dan virtual account dari halaman deposit publik (`PAY_*`, 4 poin per instrumen). |
 | `judol_deep` | 18 probe GET tetap ke path terbuka: `.git`, `.env`, log, sourcemap, directory listing, backup `.sql`, phpMyAdmin, APK. |
@@ -67,8 +67,10 @@ PDF ditulis oleh penulis PDF minimal di `pdf.ts` memakai font standar Helvetica/
 
 Aturan yang paling sering menggugurkan klaim. Bagian 6.3 butir 4 menguji independensi sinyal, dan sinyal lemah tidak diterima sebagai bukti tunggal.
 
-- **Kuat:** favicon mmh3, ID pelacak, SAN sertifikat, sertifikat APK, kemiripan konten, pola nama domain.
+- **Kuat:** favicon mmh3, ID pelacak, sidik jari sertifikat TLS, sertifikat APK, kemiripan konten, pola nama domain.
 - **Lemah:** NS pair, IP, ASN.
+
+Sidik jari sertifikat dipakai, bukan daftar nama SAN: nama SAN hampir selalu berisi domain itu sendiri, jadi dua domain berbeda tidak mungkin berbagi nilai itu dan sinyalnya tidak pernah menyatukan apa pun. Dua domain yang menyajikan sertifikat yang sama hampir pasti satu operator, dan panitia bisa memeriksanya dengan `openssl s_client`.
 
 Dua domain yang hanya berbagi NS Cloudflare atau satu IP **bukan** klaster, dan dua sinyal lemah tidak saling menguatkan. `judol_cluster` menolak membentuk klaster yang tidak punya minimal satu sinyal kuat. Subdomain dilipat ke domain terdaftar sebelum dihitung.
 

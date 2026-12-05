@@ -13,7 +13,7 @@ import { download } from "./download.js"
 import { maxImport, presetUrl, presets } from "./sources.js"
 import { assess, cluster, namePatternOf, registeredDomain, type DomainSignals } from "./cluster.js"
 import { deepProbe, escalate } from "./deep.js"
-import { asnFacts, certificateNames, dnsFacts, fingerprint, registrarOf } from "./recon.js"
+import { asnFacts, certificateFacts, dnsFacts, fingerprint, registrarOf } from "./recon.js"
 import { extractPayments, paymentCodes } from "./payments.js"
 import { allItems, clusterCap, score } from "./items.js"
 import { categoryLiterals, loadCase, renderDossier, saveCase, type CaseFile, type DossierResult } from "./dossier.js"
@@ -306,9 +306,11 @@ Keadaan halaman membedakan \`active\` (benar-benar berisi) dari \`parked\` (doma
       tools.add({
         name: "judol_recon",
         options: { codemode: false },
-        description: `Kumpulkan bukti identitas satu situs: header HTTP, IP, ASN, nameserver, MX, registrar, favicon hash mmh3, ID pelacak, dan rantai redirect. Semua dari permintaan publik biasa; tidak ada login dan tidak ada pemindaian.
+        description: `Kumpulkan bukti identitas satu situs: header HTTP, IP, ASN, nameserver, MX, registrar, sidik jari sertifikat, favicon hash mmh3, ID pelacak, dan rantai redirect. Semua dari permintaan publik biasa; tidak ada login dan tidak ada pemindaian.
 
 Dipakai untuk item EVID_ACTIVE (header, IP, ASN), EVID_FINGERPRINT (framework, hosting, registrar, CDN), ADS_NETWORK/ADS_AUDIT (ID pelacak), dan sebagai bahan sinyal klaster.
+
+IP diambil dari record A/AAAA domain, bukan dari koneksi HTTP, karena klien HTTP sering hanya memakai IPv6 dan tidak memberi tahu alamatnya. ASN diambil dari Team Cymru (DNS biasa) sehingga yang dilaporkan adalah nomor AS sungguhan seperti AS13335, bukan rentang jaringan RDAP. Sidik jari sertifikat dibaca langsung dari koneksi TLS, karena nama SAN hampir selalu berisi domain itu sendiri dan karena itu tidak bisa dipakai menyatukan dua domain.
 
 Handbook Bagian 5.4 menyatakan panitia mengambil sendiri HTML mentah, header, IP/ASN, DNS, favicon, dan sertifikat. Jadi jangan menyalin seluruh keluaran ini ke dossier — cukup yang menjadi dasar klaim. Tool ini menyimpannya ke berkas kasus supaya bisa dipakai ulang oleh judol_dossier.
 
@@ -317,7 +319,7 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
           url: Schema.String.annotate({ description: "URL atau domain target." }),
           certificate: Schema.optionalKey(Schema.Boolean).annotate({
             description:
-              "Ambil juga nama di SAN sertifikat lewat crt.sh (sinyal klaster kelas kuat). Lambat, sampai 20 detik. Default true.",
+              "Ambil juga identitas sertifikat TLS (sidik jari SHA-256, penerbit, nama SAN). Cepat, sekitar satu detik. Default true.",
           }),
         }),
         execute: async ({ url, certificate }) => {
@@ -331,9 +333,16 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
           const facts = await fingerprint(target)
           if ("error" in facts) return { content: `Gagal mengambil ${target}: ${facts.error}` }
 
-          const [dns, registrar] = await Promise.all([dnsFacts(domain), registrarOf(domain)])
-          const asn = facts.ip === undefined ? undefined : await asnFacts(facts.ip)
-          const san = certificate === false ? [] : await certificateNames(domain)
+          const [dns, registrar, certificate_] = await Promise.all([
+            dnsFacts(domain),
+            registrarOf(domain),
+            certificate === false ? undefined : certificateFacts(domain),
+          ])
+          // IP diambil dari DNS, bukan dari `facts.ip`: klien HTTP tidak melaporkan alamat yang dipakai, dan
+          // pada jaringan yang hanya punya IPv6 alamat itu tidak pernah terisi. A dulu, lalu AAAA.
+          const ip = dns.a[0] ?? dns.aaaa[0]
+          const asn = ip === undefined ? undefined : await asnFacts(ip)
+          const san = certificate_?.names ?? []
 
           const caseFile = (await loadCase(directory, domain)) ?? newCase(domain)
           caseFile.active = {
@@ -343,7 +352,7 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
             ...(facts.server === undefined ? {} : { server: facts.server }),
             ...(facts.poweredBy === undefined ? {} : { poweredBy: facts.poweredBy }),
             ...(facts.cdn === undefined ? {} : { cdn: facts.cdn }),
-            ...(facts.ip === undefined ? {} : { ip: facts.ip }),
+            ...(ip === undefined ? {} : { ip }),
             ...(asn?.asn === undefined ? {} : { asn: asn.asn }),
             ...(asn?.name === undefined ? {} : { asnName: asn.name }),
             nameservers: dns.ns,
@@ -363,19 +372,20 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
               `server: ${facts.server ?? "-"}${facts.cdn === undefined ? "" : ` (${facts.cdn})`}`,
               `x-powered-by: ${facts.poweredBy ?? "-"}`,
               `generator: ${facts.generator ?? "-"}`,
-              `IP: ${facts.ip ?? "-"}`,
+              `IP: ${ip ?? "-"}${ip !== undefined && dns.a.length > 1 ? ` (+${dns.a.length - 1} lain)` : ""}`,
               `ASN: ${asn === undefined ? "-" : `${asn.asn ?? "-"} ${asn.name ?? ""}`.trim()}`,
               `NS: ${dns.ns.join(", ") || "-"}`,
               `MX: ${dns.mx.join(", ") || "-"}`,
               `registrar: ${registrar?.registrar ?? "-"}${registrar?.created === undefined ? "" : ` (dibuat ${registrar.created})`}`,
               `favicon mmh3: ${facts.faviconHash ?? "-"}`,
+              `sertifikat: ${certificate_ === undefined || certificate_.fingerprint === undefined ? "-" : `${certificate_.fingerprint.slice(0, 17)}… (${certificate_.issuer ?? "-"})`}`,
               `pelacak: ${facts.trackers.map((tracker) => `${tracker.kind}:${tracker.id}`).join(", ") || "-"}`,
               `SAN sertifikat: ${san.length === 0 ? "-" : `${san.length} nama, mis. ${san.slice(0, 6).join(", ")}`}`,
               "",
               `Berkas kasus: ${inspection.key === domain ? domain : `${domain} (dari ${inspection.key})`}`,
               "Yang perlu masuk dossier hanya yang menjadi dasar klaim (Handbook 5.4).",
             ].join("\n"),
-            metadata: { domain, ...facts, dns, asn, registrar, san },
+            metadata: { domain, ...facts, ip, dns, asn, registrar, certificate: certificate_, san },
           }
         },
       })
@@ -385,7 +395,9 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
         options: { codemode: false },
         description: `Kelompokkan beberapa domain menjadi klaster operator memakai sinyal yang diakui handbook, lalu hitung item KLASTER_* yang benar-benar didukung buktinya.
 
-Sinyal kuat: favicon mmh3, ID pelacak, SAN sertifikat, sertifikat APK, kemiripan konten, pola nama domain. Sinyal lemah: NS pair, IP, ASN. Sesuai Handbook Bagian 6.3 dan glosarium, sinyal lemah TIDAK boleh berdiri sendiri: pasangan domain yang hanya berbagi NS atau IP akan dibuang sebelum penggabungan, karena ratusan domain Cloudflare akan tampak "satu klaster" dan klaimnya gugur saat audit.
+Sinyal kuat: favicon mmh3, ID pelacak, sidik jari sertifikat TLS, sertifikat APK, kemiripan konten, pola nama domain. Sinyal lemah: NS pair, IP, ASN. Sesuai Handbook Bagian 6.3 dan glosarium, sinyal lemah TIDAK boleh berdiri sendiri: pasangan domain yang hanya berbagi NS atau IP akan dibuang sebelum penggabungan, karena ratusan domain Cloudflare akan tampak "satu klaster" dan klaimnya gugur saat audit.
+
+Sidik jari sertifikat dipakai sebagai nilai sinyal, bukan daftar nama SAN. Nama SAN hampir selalu berisi domain itu sendiri, jadi dua domain berbeda tidak mungkin berbagi nilai itu; sertifikat yang sama bisa, dan panitia dapat memeriksanya dengan openssl s_client.
 
 Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beserta alasannya, dan menolak memberi kode bila klaster hanya bersandar pada sinyal lemah. Subdomain otomatis dilipat ke domain terdaftar supaya tidak dihitung berkali-kali (Lampiran C).`,
         input: Schema.Struct({
@@ -396,7 +408,8 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
             description: "Domain utama laporan. Klaster yang memuatnya disimpan ke berkas kasus untuk dossier.",
           }),
           certificate: Schema.optionalKey(Schema.Boolean).annotate({
-            description: "Ambil SAN sertifikat lewat crt.sh untuk tiap domain. Default false karena lambat.",
+            description:
+              "Ambil juga sidik jari sertifikat TLS tiap domain sebagai sinyal klaster. Cepat. Default true.",
           }),
         }),
         execute: async ({ domains, seed, certificate }) => {
@@ -411,13 +424,12 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
               failures.push(`${domain} (${facts.error})`)
               continue
             }
-            const san = certificate === true ? await certificateNames(domain) : []
-            const tracker = facts.trackers[0]
+            const presented = certificate === false ? undefined : await certificateFacts(domain)
             signals.push({
               domain,
               ...(facts.faviconHash === undefined ? {} : { favicon: facts.faviconHash }),
               ...(facts.trackers.length === 0 ? {} : { trackers: facts.trackers.map((entry) => `${entry.kind}:${entry.id}`) }),
-              ...(san.length === 0 ? {} : { certificateNames: san }),
+              ...(presented?.fingerprint === undefined ? {} : { certificate: presented.fingerprint }),
               ...(facts.title === undefined ? {} : { content: facts.title }),
               ...(namePatternOf(domain) === undefined ? {} : { namePattern: namePatternOf(domain) }),
             })
@@ -592,7 +604,7 @@ Batas yang dipegang: hanya GET ke URL yang bisa dibuka siapa saja tanpa kredensi
               ...(report.catchAll
                 ? [
                     "",
-                    "PERINGATAN: situs menjawab HTTP 200 untuk path acak yang tidak mungkin ada. Ini catch-all SPA, jadi status 200 di sini tidak membuktikan berkas terbuka. Tidak ada item DEEP_* yang diklaim dari pemeriksaan ini.",
+                    "PERINGATAN: situs menjawab HTTP 200 untuk path acak yang tidak mungkin ada (catch-all). Probe yang isinya sama persis dengan halaman fallback itu ditolak; probe yang isinya berbeda tetap dinilai apa adanya.",
                   ]
                 : []),
               ...(open.length === 0

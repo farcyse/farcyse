@@ -52,8 +52,10 @@ Gunakan kode **persis** seperti tertulis. Kode yang tidak dikenali tidak dinilai
 
 Ini aturan yang paling sering menggugurkan klaim. Bagian 6.3 butir 4 menguji independensi sinyal, dan **sinyal lemah tidak diterima sebagai bukti tunggal**.
 
-- **Kuat:** favicon hash mmh3, ID pelacak (GA/GTM/Pixel), nama di SAN sertifikat, sertifikat APK, kemiripan konten, pola nama domain.
+- **Kuat:** favicon hash mmh3, ID pelacak (GA/GTM/Pixel), sidik jari sertifikat TLS, sertifikat APK, kemiripan konten, pola nama domain.
 - **Lemah:** NS pair, IP, ASN.
+
+Sidik jari sertifikat (SHA-256 dari DER) dipakai sebagai nilai sinyal, bukan daftar nama SAN. Nama SAN hampir selalu berisi domain itu sendiri sehingga tidak bisa menyatukan dua domain; sertifikat yang sama bisa.
 
 Dua domain yang hanya berbagi NS Cloudflare atau satu IP bukan klaster. Ratusan situs judol memakai Cloudflare; klaim seperti itu akan dikoreksi. Dua sinyal lemah **tidak** saling menguatkan — klaster butuh minimal satu sinyal kuat.
 
@@ -61,7 +63,7 @@ Subdomain dilipat ke domain terdaftar sebelum dihitung, supaya `a.contoh.com` da
 
 ## Alur kerja
 
-1. **`judol_recon`** — ambil header HTTP, IP, ASN, NS, MX, registrar, favicon mmh3, ID pelacak, rantai redirect, dan SAN sertifikat. Ini mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`, dan bahan sinyal klaster.
+1. **`judol_recon`** — ambil header HTTP, IP (dari record A/AAAA), ASN, NS, MX, registrar, sidik jari sertifikat TLS, favicon mmh3, ID pelacak, dan rantai redirect. Ini mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`, dan bahan sinyal klaster.
 2. **`judol_cluster`** — kelompokkan domain lain yang ditemukan (mirror, link alternatif, iklan) memakai sinyal kuat. Tool menolak membentuk klaster yang hanya bersandar sinyal lemah, dan hanya menyimpan klaster yang memuat seed domain.
 3. **`judol_payments`** — ekstrak rekening bank, e-wallet, QRIS/NMID, dan virtual account dari halaman deposit publik. Jalankan pada `/deposit`, `/daftar`, atau `/cara-deposit`, bukan hanya halaman depan.
 4. **`judol_deep`** — 18 probe GET tetap ke path terbuka: `.git`, `.env`, log, sourcemap, directory listing, backup `.sql`, phpMyAdmin, APK. Bukan wordlist, dan tidak menulis apa pun.

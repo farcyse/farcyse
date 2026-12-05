@@ -46,8 +46,9 @@ export type DeepReport = {
   /** Kode item yang benar-benar didukung hasil. */
   readonly codes: readonly string[]
   /**
-   * True bila situs menjawab HTTP 200 untuk path acak yang tidak mungkin ada. Itu tanda catch-all SPA:
-   * semua path "terbuka" secara status, tetapi tidak ada berkas yang benar-benar bisa diambil.
+   * True bila situs menjawab HTTP 200 untuk path acak yang tidak mungkin ada. Itu tanda catch-all SPA: status
+   * 200 di sana tidak membuktikan apa pun, tetapi hanya probe yang isinya persis sama dengan baseline yang
+   * ditolak — situs bisa saja menjawab 200 untuk path acak sekaligus benar-benar membocorkan `/.env`.
    */
   readonly catchAll: boolean
 }
@@ -111,10 +112,14 @@ type Fetched = {
 export async function deepProbe(origin: string, options: { readonly timeoutMs?: number } = {}): Promise<DeepReport> {
   const base = origin.replace(/\/+$/u, "")
   const timeoutMs = options.timeoutMs ?? 12_000
-  // Path acak yang tidak mungkin ada. Kalau ini pun dijawab 200, situs memakai catch-all dan semua status
-  // 200 di bawah tidak membuktikan apa pun. Diperiksa lebih dulu supaya hasilnya bisa dipakai menandai
-  // seluruh probe.
-  const catchAll = await detectsCatchAll(`${base}/farcyse-cek-${Date.now().toString(36)}.txt`, timeoutMs)
+  // Sidik isi respons untuk path acak yang tidak mungkin ada. Kalau situs menjawab 200 dengan isi tertentu di
+  // sana, isi itu adalah halaman fallback: probe yang mengembalikan isi yang sama tidak membuktikan apa pun.
+  //
+  // Diperiksa per-isi, bukan sebagai veto menyeluruh. Situs nyata (daftarvoctoto.com) menjawab 200 untuk path
+  // acak tetapi 403 untuk `/.git` dan `/.env`; memveto semua klaim hanya karena ada satu path acak yang dijawab
+  // 200 akan membuang kebocoran sungguhan. Sebaliknya, probe yang isinya persis sama dengan baseline tetap
+  // ditolak, karena itu halaman aplikasi yang dikirim ulang.
+  const baseline = await baselineHash(`${base}/farcyse-cek-${Date.now().toString(36)}.txt`, timeoutMs)
   const fetched: Fetched[] = []
   // Berurutan, bukan paralel: 18 permintaan serentak ke situs pihak ketiga tidak perlu, dan urutan yang
   // stabil membuat keluaran mudah dibandingkan antar-pemeriksaan.
@@ -124,25 +129,26 @@ export async function deepProbe(origin: string, options: { readonly timeoutMs?: 
   }
   const fallback = fallbackHashes(fetched)
   return {
-    probes: fetched.map((entry) => finalize(entry, fallback, catchAll)),
-    codes: codesFor(fetched, fallback, catchAll),
-    catchAll,
+    probes: fetched.map((entry) => finalize(entry, fallback, baseline)),
+    codes: codesFor(fetched, fallback, baseline),
+    catchAll: baseline !== undefined,
   }
 }
 
 /**
- * Apakah situs menjawab 200 untuk path yang pasti tidak ada. Hanya status 200 dengan isi tidak kosong yang
- * dihitung: banyak situs menjawab 404 yang benar, dan sebagian menjawab 200 kosong.
+ * Sidik isi respons untuk path yang pasti tidak ada. Hanya status 200 dengan isi tidak kosong yang dihitung:
+ * banyak situs menjawab 404 yang benar, dan sebagian menjawab 200 kosong.
  */
-async function detectsCatchAll(url: string, timeoutMs: number) {
+async function baselineHash(url: string, timeoutMs: number) {
   const response = await fetch(url, {
     redirect: "follow",
     signal: AbortSignal.timeout(timeoutMs),
     headers: { "User-Agent": "Mozilla/5.0 (compatible; farcyse-judol-check/1.0)", Accept: "*/*" },
   }).catch(() => undefined)
-  if (response === undefined || !response.ok) return false
-  const body = await response.text().catch(() => "")
-  return body.trim().length > 0
+  if (response === undefined || !response.ok) return undefined
+  const body = await readCapped(response, maxBytes)
+  if (body.length === 0) return undefined
+  return createHash("sha1").update(body).digest("hex")
 }
 
 async function fetchOne(
@@ -206,8 +212,8 @@ function fallbackHashes(fetched: readonly Fetched[]) {
   return new Set([...counts.entries()].filter(([, count]) => count >= fallbackThreshold).map(([hash]) => hash))
 }
 
-function finalize(entry: Fetched, fallback: ReadonlySet<string>, catchAll: boolean): DeepProbe {
-  const readable = entry.matched && !fallback.has(entry.hash) && !catchAll
+function finalize(entry: Fetched, fallback: ReadonlySet<string>, baseline: string | undefined): DeepProbe {
+  const readable = entry.matched && !fallback.has(entry.hash) && entry.hash !== baseline
   return {
     code: entry.target.code,
     path: entry.target.path,
@@ -217,13 +223,13 @@ function finalize(entry: Fetched, fallback: ReadonlySet<string>, catchAll: boole
     bytes: entry.bytes,
     excerpt: readable && entry.target.shape !== "binary" ? excerptOf(entry.text, entry.target.marker) : "",
     readable,
-    ...(readable ? {} : { note: noteFor(entry, fallback, catchAll) }),
+    ...(readable ? {} : { note: noteFor(entry, fallback, baseline) }),
   }
 }
 
-function noteFor(entry: Fetched, fallback: ReadonlySet<string>, catchAll: boolean) {
-  if (catchAll)
-    return "situs menjawab 200 untuk path acak (catch-all), jadi status 200 di sini tidak membuktikan berkas terbuka"
+function noteFor(entry: Fetched, fallback: ReadonlySet<string>, baseline: string | undefined) {
+  if (entry.hash === baseline)
+    return "isinya sama persis dengan halaman yang dikirim untuk path acak: ini halaman fallback, bukan berkas yang diminta"
   if (fallback.has(entry.hash))
     return "isi identik dengan path lain: ini halaman fallback catch-all, bukan berkas yang diminta"
   if (entry.status !== 200) return `status ${entry.status}`
@@ -247,11 +253,12 @@ function excerptOf(body: string, marker: RegExp) {
     .slice(0, 600)
 }
 
-function codesFor(fetched: readonly Fetched[], fallback: ReadonlySet<string>, catchAll: boolean) {
-  if (catchAll) return []
+function codesFor(fetched: readonly Fetched[], fallback: ReadonlySet<string>, baseline: string | undefined) {
   return [
     ...new Set(
-      fetched.filter((entry) => entry.matched && !fallback.has(entry.hash)).map((entry) => entry.target.code),
+      fetched
+        .filter((entry) => entry.matched && !fallback.has(entry.hash) && entry.hash !== baseline)
+        .map((entry) => entry.target.code),
     ),
   ].toSorted()
 }
