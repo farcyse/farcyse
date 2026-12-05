@@ -264,7 +264,25 @@ async function borrowedSignalsIn(pageUrl: string, html: string, trackers: readon
   const templateHosts = [...byRegistered.entries()]
     .filter(([, count]) => count >= 20)
     .toSorted((a, b) => b[1] - a[1])
-  if (templateHosts.length === 0) return []
+
+  // Lapisan ketiga: ID milik SITUS LAIN yang tersalin bersama bundel JavaScript-nya.
+  //
+  // Halaman judol menyalin HTML toko, dan toko-toko besar memilih properti GA4 lewat fungsi yang memetakan
+  // domain ke ID. Fungsi itu ikut tersalin apa adanya, sehingga ID milik jaringan toko asal muncul di halaman
+  // judol. ID seperti ini TIDAK ada di halaman pemilik template, jadi pemeriksaan template di bawah
+  // meloloskannya — padahal jelas bukan milik operator judol.
+  //
+  // Contoh nyata di `koko5000-ax.com`:
+  //   if (domain === "www.jewson.co.uk") { return "G-JJGBBN191Z"; }
+  //
+  // Pemeriksaan ini sengaja berjalan SEBELUM cabang "tidak ada host template", karena halaman seperti
+  // koko5000 tidak punya host template besar (rujukan terbesarnya ke mirror merek sendiri) namun tetap
+  // membawa bundel toko yang tersalin.
+  const borrowedSelectors = [...propertySelectorOwners(html, own)].flatMap(([id, owner]) => {
+    const tracker = trackers.find((entry) => entry.id === id)
+    return tracker === undefined ? [] : [{ kind: "tracker" as const, value: `${tracker.kind}:${tracker.id}`, owner }]
+  })
+  if (templateHosts.length === 0) return borrowedSelectors
 
   // Buktikan pelacak mana yang benar-benar milik pemilik template, bukan menebak.
   //
@@ -277,18 +295,47 @@ async function borrowedSignalsIn(pageUrl: string, html: string, trackers: readon
   // `checked` menandai bahwa halaman pemilik benar-benar terbaca. Tanpa tanda ini, "tidak ada pelacak yang
   // ditandai" tidak bisa dibedakan dari "halaman pemilik tidak bisa diperiksa", dan dua keadaan itu
   // membutuhkan perlakuan yang berlawanan.
-  const assetSignals: BorrowedSignal[] = templateHosts.map(([host, count]) => ({
-    kind: "asset" as const,
-    value: `${count} rujukan ke ${host}`,
-    owner: host,
-    checked: host === templateHost && ownerHtml !== undefined,
-  }))
+  const assetSignals: BorrowedSignal[] = [
+    ...borrowedSelectors,
+    ...templateHosts.map(([host, count]) => ({
+      kind: "asset" as const,
+      value: `${count} rujukan ke ${host}`,
+      owner: host,
+      checked: host === templateHost && ownerHtml !== undefined,
+    })),
+  ]
   if (ownerHtml === undefined) return assetSignals
   for (const tracker of trackers)
     if (ownerHtml.includes(tracker.id))
       assetSignals.push({ kind: "tracker", value: `${tracker.kind}:${tracker.id}`, owner: templateHost })
 
+  // Tambahkan sisa ID pemilih properti yang belum tercatat lewat pemeriksaan template.
+  for (const entry of borrowedSelectors)
+    if (!assetSignals.some((existing) => existing.kind === "tracker" && existing.value === entry.value))
+      assetSignals.push(entry)
+
   return assetSignals
+}
+
+/**
+ * ID pelacak yang dipilih lewat perbandingan domain situs lain.
+ *
+ * Menangkap pola pemilih properti yang lazim di bundel analytics toko besar:
+ *
+ *   if (domain === "www.jewson.co.uk") { return "G-JJGBBN191Z"; }
+ *
+ * Hanya host yang BUKAN milik halaman ini yang dipakai, supaya operator yang memilih ID-nya sendiri
+ * berdasarkan domainnya sendiri tidak ikut tertuduh.
+ */
+function propertySelectorOwners(html: string, own: string) {
+  const found = new Map<string, string>()
+  const pattern = /if\s*\(\s*domain\s*===?\s*["']([^"']+)["']\s*\)\s*\{?\s*return\s*["'](G-[A-Z0-9]+)["']/gu
+  for (const match of html.matchAll(pattern)) {
+    const host = (match[1] as string).replace(/^www\./u, "")
+    if (registeredDomain(host) === own) continue
+    found.set(match[2] as string, host)
+  }
+  return found
 }
 
 /**
