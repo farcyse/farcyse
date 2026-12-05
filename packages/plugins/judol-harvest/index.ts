@@ -494,9 +494,23 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
                 .filter((domain, index, list) => list.indexOf(domain) === index)
                 .toSorted(),
             }))
+            // Tanggal pendaftaran dipakai KLASTER_DOSSIER untuk timeline rotasi. Diambil hanya untuk anggota
+            // klaster yang menang, supaya satu kali pengelompokan tidak melakukan puluhan permintaan RDAP yang
+            // tidak terpakai. Dibatasi enam sekaligus agar rdap.org tidak membalas dengan pembatasan laju.
+            const registered: { domain: string; registrar?: string; created?: string }[] = []
+            for (let offset = 0; offset < owned.entry.domains.length; offset += 6) {
+              const batch = owned.entry.domains.slice(offset, offset + 6)
+              const infos = await Promise.all(
+                batch.map(async (domain) => ({ domain, info: await registrarOf(domain).catch(() => undefined) })),
+              )
+              for (const entry of infos)
+                if (entry.info !== undefined) registered.push({ domain: entry.domain, ...entry.info })
+            }
+
             caseFile.cluster = {
               domains: owned.entry.domains.map((domain) => {
                 const signal = signals.find((entry) => entry.domain === domain)
+                const date = registered.find((entry) => entry.domain === domain)
                 // Kelas sinyal per domain dihitung dari sisi graf yang menyentuh domain itu saja, supaya
                 // domain yang hanya berbagi satu sinyal tidak ikut diklaim berbagi sinyal lain.
                 const classes = [
@@ -508,6 +522,8 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
                   domain,
                   ...(signal?.favicon === undefined ? {} : { favicon: signal.favicon }),
                   ...(signal?.trackers?.[0] === undefined ? {} : { tracker: signal.trackers[0] }),
+                  ...(date?.created === undefined ? {} : { registered: date.created }),
+                  ...(date?.registrar === undefined ? {} : { registrar: date.registrar }),
                   classes,
                 }
               }),

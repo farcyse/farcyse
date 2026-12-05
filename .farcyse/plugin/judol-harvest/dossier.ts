@@ -32,6 +32,15 @@ export type ClusterRow = {
   readonly favicon?: string
   readonly tracker?: string
   /**
+   * Tanggal pendaftaran domain dari RDAP, dalam bentuk ISO 8601.
+   *
+   * KLASTER_DOSSIER menuntut "timeline rotasi domain", dan satu-satunya cara jujur menyusunnya adalah tanggal
+   * pendaftaran yang benar-benar tercatat di registrar. Domain yang tanggalnya tidak terbaca dibiarkan kosong,
+   * bukan diisi perkiraan.
+   */
+  readonly registered?: string
+  readonly registrar?: string
+  /**
    * Kelas sinyal yang benar-benar dibagi domain INI dengan anggota lain, bukan kelas klaster secara
    * keseluruhan. Bedanya penting: pada klaster delapan domain, `ceritoto18.com` hanya berbagi GTM ID dan
    * favicon-nya berbeda, jadi menuliskan "favicon, tracker" di barisnya adalah klaim yang salah dan akan
@@ -198,7 +207,12 @@ export function sourcedClaims(file: CaseFile): SourcedClaim[] {
   if ((file.judol?.mirrors?.length ?? 0) >= 2) add("LINK_ALT", "judol")
 
   for (const code of clusterCodesOf(file)) add(code, "cluster")
-  if ((file.cluster?.domains.length ?? 0) >= 3) add("KLASTER_DOSSIER", "cluster")
+  // KLASTER_DOSSIER (3 poin, SEMI) menuntut tiga hal: timeline rotasi domain, peta jaringan, dan arsip
+  // lengkap. Menghitung jumlah domain saja tidak membuktikan satu pun dari ketiganya. Klaim hanya dibuat bila
+  // tanggal pendaftaran benar-benar membentuk timeline (minimal tiga domain bertanggal, tersebar di dua bulan
+  // atau lebih) DAN arsip halaman seed sudah ada. Kalau tidak, klaim dibiarkan hilang: 3 poin lebih baik
+  // hilang daripada dikoreksi.
+  if (rotationTimeline(file).length >= 3 && (file.active?.archives?.length ?? 0) > 0) add("KLASTER_DOSSIER", "cluster")
 
   if (file.payments !== undefined) for (const code of paymentCodes(file.payments)) add(code, "payments")
 
@@ -296,6 +310,21 @@ function clusterCodesOf(file: CaseFile) {
     ...(multiClass >= 3 && strong.size >= 2 ? ["KLASTER_3"] : []),
     ...(rows.length >= 10 ? ["KLASTER_10"] : []),
   ]
+}
+
+/**
+ * Timeline rotasi: domain klaster yang tanggal pendaftarannya terbaca, diurutkan menurut tanggal.
+ *
+ * Syarat "tersebar di dua bulan atau lebih" penting. Sepuluh domain yang didaftarkan pada hari yang sama
+ * adalah pendaftaran massal, bukan rotasi, dan menyebutnya timeline rotasi akan gugur saat audit.
+ */
+function rotationTimeline(file: CaseFile) {
+  const rows = (file.cluster?.domains ?? [])
+    .filter((row): row is typeof row & { registered: string } => row.registered !== undefined)
+    .filter((row) => !Number.isNaN(Date.parse(row.registered)))
+    .toSorted((a, b) => Date.parse(a.registered) - Date.parse(b.registered))
+  const months = new Set(rows.map((row) => row.registered.slice(0, 7)))
+  return months.size >= 2 ? rows : []
 }
 
 /**
@@ -674,10 +703,53 @@ function layout(file: CaseFile, json: ClaimsFile) {
       { size: 9, color: muted },
     )
     layout.table(
-      ["Domain", "Favicon mmh3", "Tracker", "Sinyal yang dibagi"],
-      file.cluster.domains.map((row) => [row.domain, row.favicon ?? "-", row.tracker ?? "-", row.classes.join(", ")]),
-      [150, 78, 108, contentWidth - 336],
+      ["Domain", "Terdaftar", "Favicon mmh3", "Tracker", "Sinyal yang dibagi"],
+      file.cluster.domains.map((row) => [
+        row.domain,
+        row.registered?.slice(0, 10) ?? "-",
+        row.favicon ?? "-",
+        row.tracker ?? "-",
+        row.classes.join(", "),
+      ]),
+      [132, 62, 62, 96, contentWidth - 352],
     )
+    // Timeline rotasi hanya dicetak bila memang ada tanggalnya. Bagian ini yang membuat KLASTER_DOSSIER bisa
+    // diperiksa: panitia melihat sendiri gelombang pendaftaran, bukan membaca kalimat klaim tanpa data.
+    const timeline = rotationTimeline(file)
+    if (timeline.length >= 3) {
+      const months = [...new Set(timeline.map((row) => row.registered.slice(0, 7)))]
+      layout.paragraph(
+        `Timeline rotasi domain (tanggal pendaftaran RDAP, ${timeline.length} dari ${file.cluster.domains.length} domain bertanggal, tersebar di ${months.length} bulan):`,
+        { size: 9.5, font: "bold" },
+      )
+      layout.table(
+        ["Tanggal", "Domain", "Registrar", "Kelas sinyal"],
+        timeline.map((row) => [row.registered.slice(0, 10), row.domain, row.registrar ?? "-", row.classes.join(", ")]),
+        [70, 130, 100, contentWidth - 300],
+      )
+      // Gelombang per bulan adalah inti klaim rotasi: domain baru muncul saat yang lama diblokir, bukan
+      // semuanya sekaligus.
+      layout.paragraph("Gelombang pendaftaran per bulan:", { size: 9, font: "bold" })
+      layout.table(
+        ["Bulan", "Jumlah", "Domain"],
+        [...new Set(timeline.map((row) => row.registered.slice(0, 7)))].map((month) => {
+          const list = timeline.filter((row) => row.registered.slice(0, 7) === month)
+          return [month, String(list.length), list.map((row) => row.domain).join(", ")]
+        }),
+        [62, 46, contentWidth - 108],
+      )
+      const registrars = [...new Set(timeline.flatMap((row) => (row.registrar === undefined ? [] : [row.registrar])))]
+      if (registrars.length > 0)
+        layout.paragraph(
+          `Registrar yang sama di seluruh timeline: ${registrars.join(", ")}. Kesamaan registrar bukan sinyal klaster, tetapi menunjukkan pengelolaan domain terpusat.`,
+          { size: 8.6, color: muted },
+        )
+    } else {
+      layout.paragraph(
+        "Timeline rotasi tidak dapat disusun: tanggal pendaftaran tidak terbaca atau hanya mencakup satu bulan. KLASTER_DOSSIER tidak diklaim.",
+        { size: 8.6, color: muted },
+      )
+    }
     if ((file.cluster.shared?.length ?? 0) > 0) {
       layout.paragraph("Nilai sinyal yang benar-benar dipakai bersama oleh domain-domain di atas:", { size: 9 })
       layout.table(
