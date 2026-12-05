@@ -378,7 +378,10 @@ export function claimsFileOf(file: CaseFile, claims: readonly Claim[]): ClaimsFi
     category_claim: file.category,
     found_at: file.foundAt,
     claims,
-    cluster_claim: (file.cluster?.domains ?? []).slice(0, 12).map((row) => row.domain),
+    // Seluruh anggota klaster, bukan potongan. `KLASTER_10` menuntut >=10 domain terverifikasi dan dossier
+    // mencetak semuanya; memotong daftar di sini membuat claims.json menyebut jumlah yang berbeda dari bukti
+    // yang dilampirkan, dan panitia tidak bisa mencocokkan klaim dengan tabel di halaman 6.
+    cluster_claim: (file.cluster?.domains ?? []).map((row) => row.domain),
     tools_used: file.toolsUsed ?? ["curl", "resolver DNS sistem (A/AAAA/NS/MX)", "Team Cymru (ASN)", "TLS (sidik jari sertifikat)", "Lightpanda"],
     ai_used: file.aiUsed ?? [],
     ...(file.contact === undefined ? {} : { contact: file.contact }),
