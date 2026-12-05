@@ -99,7 +99,16 @@ const trackerPatterns: readonly { readonly kind: Tracker["kind"]; readonly patte
   { kind: "gtm", pattern: /(?:GTM-[A-Z0-9]{6,9})/gu },
   { kind: "adsense", pattern: /(?:ca-pub-[0-9]{10,20})/gu },
   { kind: "pixel", pattern: /(?:fbq\(\s*['"]init['"]\s*,\s*['"]?([0-9]{10,20}))/gu },
-  { kind: "affiliate", pattern: /(?:[?&](?:ref|aff|clickid|affid|partner)=([\w-]{4,40}))/giu },
+  // Hanya parameter afiliasi yang nilainya benar-benar ID, bukan kata biasa.
+  //
+  // Versi sebelumnya menerima nilai 4-40 karakter apa pun, sehingga `?ref=footer_blog` dari tautan internal
+  // WordPress dan `?ref=` kosong ikut tercatat sebagai pelacak. Pada data nyata itu membuat dua blog WordPress
+  // yang tidak berhubungan tampak berbagi lima "ID afiliasi" yang sama. Sekarang nilainya harus memuat angka
+  // dan bukan kata yang jelas berasal dari nama bagian halaman.
+  {
+    kind: "affiliate",
+    pattern: /(?:[?&](?:ref|aff|clickid|affid|partner)=)((?=[\w-]*\d)[\w-]{6,40})/giu,
+  },
 ]
 
 export function trackersIn(html: string): Tracker[] {
@@ -126,7 +135,7 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
   const server = response.headers.get("server") ?? undefined
   const poweredBy = response.headers.get("x-powered-by") ?? undefined
   const favicon = await faviconHashOf(response.url || target, html, timeoutMs)
-  const borrowed = borrowedSignalsIn(response.url || target, html, trackersIn(html))
+  const borrowed = await borrowedSignalsIn(response.url || target, html, trackersIn(html), timeoutMs)
 
   return {
     url: target,
@@ -145,6 +154,37 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
 }
 
 /**
+ * Host infrastruktur yang lazim dirujuk puluhan kali oleh halaman mana pun: CDN, font, analytics, dan
+ * penyingkat tautan. Ini bukan pemilik template, dan pada data nyata `static.cloudflareinsights.com` (20
+ * rujukan) serta `bit.ly` (362 rujukan) sempat dituduh sebagai template.
+ */
+const infraHosts = new Set([
+  "cloudflareinsights.com",
+  "cloudflare.com",
+  "googletagmanager.com",
+  "google-analytics.com",
+  "googlesyndication.com",
+  "google.com",
+  "gstatic.com",
+  "googleapis.com",
+  "jsdelivr.net",
+  "cdnjs.cloudflare.com",
+  "unpkg.com",
+  "bootstrapcdn.com",
+  "fontawesome.com",
+  "cloudfront.net",
+  "amazonaws.com",
+  "bit.ly",
+  "tinyurl.com",
+  "t.co",
+  "gravatar.com",
+  "imgur.com",
+  "youtube.com",
+  "facebook.net",
+  "jquery.com",
+])
+
+/**
  * Situs judol sering menyalin mentah HTML toko online lalu mengganti judulnya. Halaman hasil salinan masih
  * membawa ID pelacak, favicon, dan aset milik pemilik template — pada `agb77.org`, ketiga ID pelacak yang
  * terlihat (GTM-KL7BC3L, GTM-MVDRFFD, UA-39467830-1) ternyata milik teepublic.com, dan 482 rujukan ke
@@ -154,36 +194,72 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
  * "satu operator" padahal hanya template-nya yang sama. Karena itu asalnya dideteksi di sini dan sinyalnya
  * dibuang sebelum pengelompokan, bukan dibiarkan lolos lalu gugur saat audit.
  *
- * Deteksi sengaja berbasis bukti yang bisa diperiksa ulang: jumlah rujukan ke domain pemilik template, bukan
- * tebakan dari tampilan.
+ * Dua hal yang membuat deteksi ini tidak menuduh sembarangan:
+ *   1. Host infrastruktur (CDN, analytics, penyingkat) dan mirror merek sendiri tidak dianggap pemilik
+ *      template. Tanpa saringan ini, `koko5000-ax.com` dianggap menyalin
+ *      `akses-resmi-terbaru-koko5000.pages.dev` — mirror merek itu sendiri — lalu seluruh pelacak aslinya
+ *      dibuang dan klaster sah hilang.
+ *   2. ID pelacak tidak langsung dianggap pinjaman. Halaman pemilik template benar-benar diambil, dan hanya
+ *      ID yang muncul di sana yang ditandai pinjaman. Sebelumnya semua pelacak dibuang begitu ada satu host
+ *      pihak ketiga, sehingga operator yang memasang GTM sendiri ikut kehilangan buktinya.
  */
-function borrowedSignalsIn(pageUrl: string, html: string, trackers: readonly Tracker[]) {
-  const lower = html.toLowerCase()
-  // Ambil domain pihak ketiga yang paling sering dirujuk di HTML. Subdomain dilipat ke domain terdaftar
-  // supaya `static.teepublic.com` dan `assets.teepublic.com` dihitung sebagai satu pemilik template.
+async function borrowedSignalsIn(pageUrl: string, html: string, trackers: readonly Tracker[], timeoutMs: number) {
   const hosts = new Map<string, number>()
-  for (const match of lower.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)) {
+  for (const match of html.toLowerCase().matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)) {
     const host = registeredDomain((match[1] as string).replace(/^www\./u, ""))
     hosts.set(host, (hosts.get(host) ?? 0) + 1)
   }
   const own = registeredDomain(new URL(pageUrl).hostname.replace(/^www\./u, ""))
+  // Nama merek: `koko5000-ax.com` -> `koko5000`. Host lain yang memuat nama itu adalah mirror merek yang
+  // sama, bukan pemilik template.
+  const brand = (own.split(".")[0] ?? "").split("-")[0] ?? ""
   // Namespace XML/SVG muncul puluhan kali di setiap halaman yang memuat ikon inline. Itu bukan template,
   // dan pada uji pertama `w3.org` sempat dilaporkan sebagai pemilik template.
   const namespace = new Set(["w3.org", "purl.org", "schema.org", "xmlns.com", "ogp.me"])
-  const templateHosts = [...hosts.entries()]
-    .filter(([host, count]) => count >= 20 && host !== own && !namespace.has(host))
-    .toSorted((a, b) => b[1] - a[1])
-  const borrowed: BorrowedSignal[] = []
-  for (const [host, count] of templateHosts) borrowed.push({ kind: "asset", value: `${count} rujukan ke ${host}`, owner: host })
 
-  // ID pelacak yang sama dengan pemilik template tidak bisa dibedakan dari sini tanpa memeriksa pemiliknya.
-  // Yang bisa dipastikan: bila halaman menyalin aset sebuah template, ID pelacaknya ikut disalin.
-  const templateHost = templateHosts[0]?.[0]
-  if (templateHost !== undefined)
-    for (const tracker of trackers)
+  const templateHosts = [...hosts.entries()]
+    .filter(
+      ([host, count]) =>
+        count >= 20 &&
+        host !== own &&
+        !namespace.has(host) &&
+        !infraHosts.has(host) &&
+        !(brand.length >= 4 && host.includes(brand)),
+    )
+    .toSorted((a, b) => b[1] - a[1])
+  if (templateHosts.length === 0) return []
+
+  const borrowed: BorrowedSignal[] = templateHosts.map(([host, count]) => ({
+    kind: "asset" as const,
+    value: `${count} rujukan ke ${host}`,
+    owner: host,
+  }))
+
+  // Buktikan pelacak mana yang benar-benar milik pemilik template, bukan menebak.
+  const templateHost = templateHosts[0]![0]
+  const ownerHtml = await ownerPageHtml(templateHost, timeoutMs)
+  if (ownerHtml === undefined) return borrowed
+  for (const tracker of trackers)
+    if (ownerHtml.includes(tracker.id))
       borrowed.push({ kind: "tracker", value: `${tracker.kind}:${tracker.id}`, owner: templateHost })
 
   return borrowed
+}
+
+/** Halaman beranda pemilik template, di-cache supaya satu klaster tidak mengambil host yang sama berulang. */
+const ownerPages = new Map<string, string | undefined>()
+
+async function ownerPageHtml(host: string, timeoutMs: number) {
+  if (ownerPages.has(host)) return ownerPages.get(host)
+  const html = await fetch(`https://${host}/`, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; farcyse-judol-check/1.0)" },
+  })
+    .then((response) => (response.ok ? readCapped(response, 300_000) : undefined))
+    .catch(() => undefined)
+  ownerPages.set(host, html)
+  return html
 }
 
 function cdnOf(server: string) {

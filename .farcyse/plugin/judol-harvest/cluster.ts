@@ -24,6 +24,16 @@ export type WeakSignal = "nameserver" | "ip" | "asn"
 
 export type SignalClass = StrongSignal | WeakSignal
 
+/**
+ * Kelas sinyal yang diakui Handbook Lampiran A.2 untuk klaim KLASTER_*.
+ *
+ * Daftarnya persis "favicon/tracker/cert/APK/infra/pola seri". `content` sengaja TIDAK ada di sini:
+ * kemiripan judul memang berguna untuk menghubungkan domain, tetapi panitia tidak menyebutnya sebagai sinyal
+ * klaster, jadi menjadikannya dasar KLASTER_SIG2 adalah klaim yang tidak didukung katalog item. Ia tetap
+ * dipakai sebagai penghubung dan pendukung, bukan sebagai dasar pemberian kode.
+ */
+const countedSignals = new Set<SignalClass>(["favicon", "tracker", "certificate", "apk", "name-pattern", "nameserver", "ip", "asn"])
+
 export type DomainSignals = {
   readonly domain: string
   readonly favicon?: string
@@ -133,7 +143,11 @@ function collectEdges(signals: readonly DomainSignals[]) {
     connect("certificate", value, domains)
   for (const [value, domains] of group((entry) => (entry.apk === undefined ? undefined : [entry.apk])))
     connect("apk", value, domains)
-  for (const [value, domains] of group((entry) => (entry.content === undefined ? undefined : [entry.content])))
+  // Judul kosong bukan sinyal. Tanpa saringan ini, dua halaman yang tidak punya <title> dianggap berbagi
+  // "konten yang sama", dan pada data nyata itu menggabungkan enam domain yang tidak berhubungan.
+  for (const [value, domains] of group((entry) =>
+    entry.content === undefined || entry.content.trim().length < 8 ? undefined : [entry.content.trim()],
+  ))
     connect("content", value, domains)
   for (const [value, domains] of group((entry) => (entry.namePattern === undefined ? undefined : [entry.namePattern])))
     connect("name-pattern", value, domains)
@@ -144,6 +158,10 @@ function collectEdges(signals: readonly DomainSignals[]) {
     connect("asn", value, domains)
 
   return edges.filter((edge) => {
+    // Favicon halaman parkir bukan bukti operator. Domain yang sudah mati menampilkan ikon bawaan layanan
+    // parking (Sedo dan sejenisnya), dan pada data nyata tiga domain "à vendre" membentuk klaster lewat
+    // ikon itu. Klaim seperti ini juga melanggar aturan mass-report domain mati/parkir.
+    if (edge.signal === "favicon" && parkingFavicons.has(edge.value)) return false
     // Sinyal kuat boleh berdiri sendiri. Sinyal lemah butuh pendukung: pasangan domain yang sama harus juga
     // berbagi sinyal lain, kalau tidak ikatan itu dibuang sebelum penggabungan.
     if (!isWeak(edge.signal)) return true
@@ -153,6 +171,18 @@ function collectEdges(signals: readonly DomainSignals[]) {
     return sharesSecondSignal(other, target)
   })
 }
+
+/**
+ * Favicon milik layanan domain parking, bukan milik operator.
+ *
+ * Nilai mmh3 ini diambil dari data nyata: `1wodyi.top`, `396club2.xyz`, dan `5e1x75i.xyz` semuanya
+ * menampilkan "Ce site web est à vendre !" dengan ikon Sedo yang byte-nya identik. Membiarkannya berarti
+ * setiap domain mati di daftar blokir akan tampak sebagai satu klaster.
+ */
+const parkingFavicons = new Set([
+  "1071615550", // Sedo parking
+  "-150573519", // halaman contoh TeePublic (dipakai ulang sebagai template parkir)
+])
 
 /**
  * Apakah dua domain berbagi sinyal kedua selain yang lemah.
@@ -199,8 +229,9 @@ export type ClusterAssessment = {
  */
 export function assess(clusters: readonly Cluster[]): ClusterAssessment[] {
   return clusters.map((entry) => {
-    const strong = entry.classes.filter((signal) => !isWeak(signal))
-    const weak = entry.classes.filter(isWeak)
+    const counted = entry.classes.filter((signal) => countedSignals.has(signal))
+    const strong = counted.filter((signal) => !isWeak(signal))
+    const weak = counted.filter(isWeak)
     const codes: string[] = []
     if (strong.length >= 1) codes.push("KLASTER_SIG1")
     if (strong.length >= 2) codes.push("KLASTER_SIG2")
@@ -208,7 +239,9 @@ export function assess(clusters: readonly Cluster[]): ClusterAssessment[] {
     if (entry.domains.length >= 10) codes.push("KLASTER_10")
     const problem =
       strong.length === 0
-        ? "klaster hanya bersandar pada sinyal lemah (NS/IP/ASN), tidak sah menurut Bagian 6.3"
+        ? entry.classes.length > 0 && counted.length === 0
+          ? "klaster hanya bersandar pada kemiripan konten, yang tidak termasuk sinyal klaster di Lampiran A.2"
+          : "klaster hanya bersandar pada sinyal lemah (NS/IP/ASN), tidak sah menurut Bagian 6.3"
         : undefined
     return {
       codes: problem === undefined ? codes : [],
@@ -221,13 +254,18 @@ export function assess(clusters: readonly Cluster[]): ClusterAssessment[] {
 }
 
 /**
- * Pola nama domain yang dipakai ulang saat rebranding, misalnya `slot123-login`, `slot123-rtp`, `slot123-apk`
- * menghasilkan pola `slot123-*`. Hanya dipakai bila pola itu muncul di ≥2 domain, jadi merek umum tidak
- * dianggap pola.
+ * Pola seri dari nama domain, misalnya `slot123-login`, `slot123-rtp`, `slot123-apk` menghasilkan pola
+ * `slot123-*`. Ini sinyal klaster kelas "pola seri" di Lampiran A.2.
+ *
+ * Prefiks WAJIB memuat angka. Tanpa syarat itu, pola seperti `link-*` (435 domain), `main-*` (185), dan
+ * `daftar-*` (100) terbentuk dari kata umum dan menggabungkan ratusan situs yang tidak berhubungan sama
+ * sekali — klaim klaster yang jelas akan gugur saat audit, dan lebih buruk lagi terlihat seperti bukti
+ * yang dikarang. Merek judol selalu membawa angka (`ultra88`, `koko5000`, `juragan999`, `toto188`),
+ * sedangkan kata umum tidak.
  */
 export function namePatternOf(domain: string) {
   const label = domain.split(".")[0] ?? ""
-  const match = /^([a-z]{3,}[0-9]{2,})-/u.exec(label) ?? /^([a-z]{4,})-[a-z]{2,}$/u.exec(label)
+  const match = /^([a-z]{3,}[0-9]{2,})-/u.exec(label)
   return match?.[1] === undefined ? undefined : `${match[1]}-*`
 }
 

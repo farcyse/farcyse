@@ -259,7 +259,7 @@ function clusterCodesOf(file: CaseFile) {
       : file.cluster.shared.map((entry) => entry.signal)
   const strong = new Set<SignalClass>()
   for (const signal of sharedSignals)
-    if (signal !== "nameserver" && signal !== "ip" && signal !== "asn") strong.add(signal)
+    if (signal !== "nameserver" && signal !== "ip" && signal !== "asn" && signal !== "content") strong.add(signal)
   return [
     ...(strong.size >= 1 ? ["KLASTER_SIG1"] : []),
     ...(strong.size >= 2 ? ["KLASTER_SIG2"] : []),
