@@ -239,7 +239,14 @@ export function sourcedClaims(file: CaseFile): SourcedClaim[] {
   for (const code of file.deep?.codes ?? []) add(code, "deep")
 
   if (file.legal !== undefined) {
-    if (file.legal.license !== undefined || file.legal.badge !== undefined) add("LEGAL_CLAIM", "legal")
+    // Lampiran A memberi LEGAL_CLAIM basis "Klaim lisensi, ToS, badge 18+, kontak resmi didokumentasikan".
+    // Keempatnya setara, jadi ToS atau kontak resmi saja sudah cukup. Versi sebelumnya hanya menerima
+    // lisensi dan badge, sehingga situs yang jelas memuat "Syarat dan Ketentuan" + "Kebijakan Privasi"
+    // kehilangan 2 poin yang sebenarnya sah.
+    const documented = [file.legal.license, file.legal.badge, file.legal.terms, file.legal.entity].some(
+      (value) => value !== undefined && value.trim().length > 0,
+    )
+    if (documented) add("LEGAL_CLAIM", "legal")
     if (file.legal.inconsistent !== undefined) add("LEGAL_INCONSISTENT", "legal")
   }
 
