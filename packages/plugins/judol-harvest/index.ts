@@ -362,7 +362,11 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
             ...(facts.redirects.length === 0 ? {} : { redirects: facts.redirects }),
           }
           caseFile.checkedAt = new Date().toISOString()
-          caseFile.ads = { trackers: facts.trackers, ...(facts.redirects.length === 0 ? {} : { redirects: facts.redirects }) }
+          caseFile.ads = {
+            trackers: facts.trackers,
+            ...(facts.borrowed === undefined || facts.borrowed.length === 0 ? {} : { borrowed: facts.borrowed }),
+            ...(facts.redirects.length === 0 ? {} : { redirects: facts.redirects }),
+          }
           await saveCase(directory, caseFile)
 
           return {
@@ -785,6 +789,29 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
             description:
               "Permalink arsip halaman seed (Wayback, archive.today, atau unggahan sendiri). EVID_ACTIVE menyebutnya sebagai unsur bukti, dan ini satu-satunya cara panitia memeriksa halaman setelah situsnya berubah atau hilang.",
           }),
+          legal: Schema.optionalKey(
+            Schema.Struct({
+              license: Schema.optionalKey(Schema.String).annotate({
+                description: "Klaim lisensi persis seperti tertulis di halaman, mis. 'lisensi PAGCOR'. Kosongkan bila tidak ada.",
+              }),
+              badge: Schema.optionalKey(Schema.String).annotate({
+                description: "Badge/peringatan usia persis seperti tertulis, mis. '18+'. Kosongkan bila tidak ada.",
+              }),
+              terms: Schema.optionalKey(Schema.String).annotate({
+                description: "Teks syarat/ketentuan atau kebijakan privasi yang benar-benar terpampang.",
+              }),
+              entity: Schema.optionalKey(Schema.String).annotate({
+                description: "Nama entitas/alamat yang diklaim situs, persis seperti tertulis.",
+              }),
+              inconsistent: Schema.optionalKey(Schema.String).annotate({
+                description:
+                  "Bukti klaim legal itu palsu atau tidak konsisten, mis. footer menyebut PT yang tidak ada atau menyalin ToS toko online lain. Wajib menyebut bukti pembandingnya.",
+              }),
+            }),
+          ).annotate({
+            description:
+              "Klaim legal yang terpampang di halaman. LEGAL_CLAIM (2 poin) dari lisensi/badge; LEGAL_INCONSISTENT (3 poin) bila klaim itu terbukti palsu.",
+          }),
           toolsUsed: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: "Alat yang dipakai." }),
         }),
         execute: async (input) => {
@@ -806,6 +833,7 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
           if (input.actions !== undefined) caseFile.actions = input.actions
           if (input.notDone !== undefined) caseFile.notDone = input.notDone
           if (input.archives !== undefined && caseFile.active !== undefined) caseFile.active = { ...caseFile.active, archives: input.archives }
+          if (input.legal !== undefined) caseFile.legal = { ...caseFile.legal, ...input.legal }
           if (input.toolsUsed !== undefined) caseFile.toolsUsed = input.toolsUsed
           caseFile.aiUsed = await aiUsedLines(directory)
 
@@ -821,6 +849,7 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
             input.actions !== undefined ||
             input.notDone !== undefined ||
             input.archives !== undefined ||
+            input.legal !== undefined ||
             input.toolsUsed !== undefined
           if (changed) await saveCase(directory, caseFile)
 
@@ -836,7 +865,8 @@ Nomor tiket harus ditulis persis seperti di situs asal (Lampiran C). Bagian `+"`
               `  elemen judol: ${(caseFile.judol?.keywords ?? []).length} kata kunci · ${(caseFile.judol?.mirrors ?? []).length} mirror`,
               `  klaster: ${(caseFile.cluster?.domains ?? []).length} domain`,
               `  pembayaran: ${caseFile.payments === undefined ? "belum" : `${caseFile.payments.banks.length} bank · ${caseFile.payments.ewallets.length} e-wallet · ${caseFile.payments.qris.length} QRIS · ${caseFile.payments.virtualAccounts.length} VA`}`,
-              `  pelacak: ${(caseFile.ads?.trackers ?? []).length}`,
+              `  pelacak: ${(caseFile.ads?.trackers ?? []).length}${(caseFile.ads?.borrowed?.length ?? 0) > 0 ? ` (${(caseFile.ads?.borrowed ?? []).length} milik template, tidak dipakai sebagai klaim)` : ""}`,
+              `  legal: ${caseFile.legal === undefined ? "belum" : [caseFile.legal.license, caseFile.legal.badge, caseFile.legal.entity, caseFile.legal.inconsistent === undefined ? undefined : "inkonsisten terbukti"].filter((value) => value !== undefined).join(" · ") || "belum"}`,
               `  deep: ${deepLine(caseFile.deep)}`,
               `  tindakan: ${(caseFile.actions ?? []).length}`,
               `  ai_used: ${(caseFile.aiUsed ?? []).length === 0 ? "KOSONG - submission tidak lengkap" : (caseFile.aiUsed ?? []).join("; ")}`,
@@ -1459,6 +1489,17 @@ function readiness(file: CaseFile, result: DossierResult, domain: string) {
     problems.push("Belum ada klaster; KLASTER_* (1-3 poin) hilang dan cap 20 sulit dicapai. Jalankan judol_cluster.")
   if (file.deep === undefined || file.deep.probes.length === 0)
     problems.push("Belum ada pemeriksaan akses terbuka; DEEP_* hilang. Jalankan judol_deep.")
+
+  // Pelacak pinjaman tidak boleh menjadi dasar ADS_*, dan pada banyak situs judol seluruh pelacak yang
+  // terlihat memang milik template. Tanpa peringatan ini dossier tampak siap padahal klaim iklannya kosong.
+  const adsBorrowed = new Set((file.ads?.borrowed ?? []).map((entry) => entry.value))
+  const ownTrackers = (file.ads?.trackers ?? []).filter(
+    (tracker) => !adsBorrowed.has(`${tracker.kind}:${tracker.id}`),
+  )
+  if ((file.ads?.trackers.length ?? 0) > 0 && ownTrackers.length === 0)
+    problems.push(
+      "Seluruh pelacak yang terlihat milik template pihak ketiga, jadi ADS_NETWORK/ADS_AUDIT tidak diklaim. Cari bukti iklan lain (APK, Play Store, redirect iklan) atau terima kehilangan 3-6 poin itu.",
+    )
   return problems.filter((problem) => !problem.includes("Ini normal"))
 }
 

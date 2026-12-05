@@ -5,7 +5,7 @@ import { clusterCap, item, score } from "./items.js"
 import { paymentCodes, type PaymentMap } from "./payments.js"
 import { buildPdf, pageHeight, pageWidth, wrap, type Color, type Font, type Item } from "./pdf.js"
 import type { DeepReport } from "./deep.js"
-import type { Tracker } from "./recon.js"
+import type { BorrowedSignal, Tracker } from "./recon.js"
 
 /**
  * Penyusun dua berkas wajib: `claims.json` dan `dossier.pdf`.
@@ -114,6 +114,12 @@ export type CaseFile = {
   payments?: PaymentMap
   ads?: {
     readonly trackers: readonly Tracker[]
+    /**
+     * Sinyal yang terbukti milik template pihak ketiga, misalnya ID TeePublic pada halaman yang menyalin
+     * HTML toko online. Disimpan karena itu temuan yang sah, tetapi TIDAK boleh menghasilkan klaim ADS_*:
+     * `ADS_NETWORK`/`ADS_AUDIT` adalah bukti tentang operator, bukan tentang pemilik template.
+     */
+    readonly borrowed?: readonly BorrowedSignal[]
     readonly redirects?: readonly string[]
   }
   deep?: DeepReport
@@ -196,9 +202,14 @@ export function sourcedClaims(file: CaseFile): SourcedClaim[] {
   if (file.payments !== undefined) for (const code of paymentCodes(file.payments)) add(code, "payments")
 
   const trackers = file.ads?.trackers ?? []
-  if (trackers.length > 0) add("ADS_NETWORK", "ads")
+  // Pelacak milik template pihak ketiga tidak dihitung sebagai bukti operator. Pada `koko5000-a1.com`,
+  // seluruh pelacak yang terlihat (GTM-KL7BC3L, UA-39467830-1) milik teepublic.com; mengklaim ADS_NETWORK
+  // dari situ berarti mengklaim aktivitas iklan TeePublic sebagai milik situs judol.
+  const borrowedValues = new Set((file.ads?.borrowed ?? []).map((entry) => entry.value))
+  const ownTrackers = trackers.filter((tracker) => !borrowedValues.has(`${tracker.kind}:${tracker.id}`))
+  if (ownTrackers.length > 0) add("ADS_NETWORK", "ads")
   if ((file.ads?.redirects?.length ?? 0) >= 2) add("ADS_REDIRECT", "ads")
-  if (trackers.length >= 2) add("ADS_AUDIT", "ads")
+  if (ownTrackers.length >= 2) add("ADS_AUDIT", "ads")
   if (file.deep?.probes.some((probe) => probe.code === "ADS_STORE" && probe.readable) === true) add("ADS_STORE", "deep")
 
   for (const code of file.deep?.codes ?? []) add(code, "deep")
@@ -715,6 +726,19 @@ function layout(file: CaseFile, json: ClaimsFile) {
       file.ads.trackers.map((tracker) => [tracker.kind, tracker.id]),
       [110, contentWidth - 110],
     )
+    // Sinyal pinjaman ditampilkan terpisah dan ditandai, supaya pembaca melihat asalnya dan tidak
+    // menyimpulkan bahwa ID itu dipasang operator situs judol.
+    if ((file.ads.borrowed?.length ?? 0) > 0) {
+      layout.paragraph("Sinyal milik template pihak ketiga (bukan milik operator, tidak dipakai sebagai klaim):", {
+        size: 9.5,
+        font: "bold",
+      })
+      layout.table(
+        ["Sinyal", "Pemilik"],
+        (file.ads.borrowed ?? []).map((entry) => [entry.value, entry.owner]),
+        [contentWidth - 140, 140],
+      )
+    }
     if ((file.ads.redirects?.length ?? 0) >= 2) {
       layout.paragraph("Rantai pengalihan iklan:", { size: 9.5, font: "bold" })
       layout.code((file.ads.redirects ?? []).map((hop, index) => `${index + 1}) ${hop}`).join("\n"))
