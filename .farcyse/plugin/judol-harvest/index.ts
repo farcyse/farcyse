@@ -400,6 +400,78 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
       })
 
       tools.add({
+        name: "judol_siblings",
+        options: { codemode: false },
+        description: `Cari domain saudara satu merek dari daftar blokir publik, tanpa menghubungi situs judol mana pun.
+
+judol_cluster butuh daftar domain sebagai masukan, dan tidak ada yang bisa menyusun daftar itu sendiri. Halaman seed biasanya hanya memuat satu atau dua mirror, sedangkan KLASTER_10 menuntut sepuluh domain terverifikasi. Tool ini menutup celah itu dengan memakai sinyal yang tidak bisa tersalin dari template: pola seri nama domain (Handbook Lampiran A.2). Pola diturunkan dari seed sendiri — koko5000-ax.com menghasilkan koko5000-* — lalu dicocokkan ke daftar blokir resmi Komdigi (TrustPositif, 1,57 juta domain).
+
+Yang dikerjakan hanya membaca daftar teks publik. Tidak ada permintaan HTTP ke domain judol, jadi cepat: pencocokan 1,57 juta baris selesai tanpa jaringan per domain.
+
+PENTING: masuknya sebuah domain ke daftar blokir BUKAN bukti satu operator. Daftar itu mencatat apa yang pernah diblokir, bukan siapa pemiliknya, dan banyak entri sudah mati atau berpindah tangan. Domain yang dikembalikan di sini hanya KANDIDAT; judol_cluster tetap wajib membuktikan klaster dengan minimal dua kelas sinyal independen (Handbook 6.3). Jangan mengklaim KLASTER_* hanya karena dua domain berpola nama sama.`,
+        input: Schema.Struct({
+          seed: Schema.String.annotate({ description: "Domain utama laporan; pola namanya diturunkan dari sini." }),
+          preset: Schema.optionalKey(Schema.String).annotate({
+            description: `Sumber siap pakai: ${Object.keys(presets).join(", ")}. Default trustpositif.`,
+          }),
+          file: Schema.optionalKey(Schema.String).annotate({
+            description: "Berkas daftar lokal, relatif terhadap workspace. Menimpa preset.",
+          }),
+          url: Schema.optionalKey(Schema.String).annotate({ description: "URL daftar publik lain." }),
+          limit: Schema.optionalKey(Schema.Number).annotate({
+            description: `Batas jumlah kandidat yang dikembalikan. Default 200, maksimum ${maxImport}.`,
+          }),
+        }),
+        execute: async ({ seed, preset, file, url, limit }) => {
+          const domain = registeredDomain(inspectUrl(seed).key ?? seed)
+          const pattern = namePatternOf(domain)
+          if (pattern === undefined)
+            return {
+              content: [
+                `${domain} tidak punya pola seri nama domain, jadi tidak ada saudara yang bisa dicari lewat nama.`,
+                "",
+                "Pola seri mensyaratkan prefiks berisi angka (mis. koko5000-*, ultra88-*, toto188-*). Kata umum seperti link-*, main-*, dan daftar-* sengaja tidak dipakai: pola semacam itu akan menggabungkan ratusan situs yang tidak berhubungan, dan klaim klasternya gugur saat audit.",
+                "",
+                "Untuk seed seperti ini, anggota klaster hanya bisa datang dari mirror di halaman itu sendiri atau dari ID pelacak yang sama. Jalankan judol_recon, lihat mirror-nya, lalu masukkan domain itu ke judol_cluster.",
+              ].join("\n"),
+            }
+
+          const source = presetUrl(preset ?? "trustpositif")
+          if (file === undefined && url === undefined && source === undefined)
+            return { content: `Preset tidak dikenal: ${preset}. Pilihan: ${Object.keys(presets).join(", ")}.` }
+          const raw =
+            file !== undefined
+              ? await readFile(path.resolve(directory, file), "utf8").catch(() => undefined)
+              : await download(url ?? source ?? "")
+          if (raw === undefined) return { content: `Tidak bisa membaca daftar: ${file ?? url ?? source}` }
+
+          const parsed = parseBlocklist(raw)
+          const matches = parsed.domains.filter((candidate) => candidate !== domain && namePatternOf(candidate) === pattern)
+          const cap = Math.min(limit === undefined ? 200 : Math.max(1, Math.trunc(limit)), maxImport)
+          const returned = matches.slice(0, cap).toSorted()
+
+          return {
+            content: [
+              `Pola ${pattern} · ${parsed.domains.length} domain di daftar · ${matches.length} cocok · ${returned.length} dikembalikan.`,
+              ...(returned.length === 0
+                ? [
+                    "",
+                    "Tidak ada saudara berpola sama di daftar ini. Merek baru sering belum tercatat. Pakai mirror dari halaman seed, atau ganti seed.",
+                  ]
+                : ["", ...returned.map((candidate) => `- ${candidate}`)]),
+              ...(matches.length > returned.length
+                ? ["", `Masih ada ${matches.length - returned.length} lainnya; naikkan limit untuk melihat (maksimum ${maxImport}).`]
+                : []),
+              "",
+              "Langkah berikutnya: masukkan seed bersama daftar ini ke judol_cluster. Pola nama saja hanya SATU kelas sinyal; KLASTER_SIG2 dan seterusnya menuntut kelas kedua yang independen.",
+              "Verifikasi juga bahwa tiap domain masih hidup. Domain mati atau parkir tidak boleh ikut diklaim: melaporkan domain mati secara massal adalah pelanggaran (Handbook 7.2).",
+            ].join("\n"),
+            metadata: { seed: domain, pattern, matched: matches.length, candidates: returned, source: file ?? url ?? source },
+          }
+        },
+      })
+
+      tools.add({
         name: "judol_cluster",
         options: { codemode: false },
         description: `Kelompokkan beberapa domain menjadi klaster operator memakai sinyal yang diakui handbook, lalu hitung item KLASTER_* yang benar-benar didukung buktinya.

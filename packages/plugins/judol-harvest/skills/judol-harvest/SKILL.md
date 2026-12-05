@@ -63,15 +63,32 @@ Subdomain dilipat ke domain terdaftar sebelum dihitung, supaya `a.contoh.com` da
 
 ## Alur kerja
 
+Urutan ini bisa dijalankan agent dari satu instruksi. Anggap setiap langkah wajib kecuali yang disebut boleh dilewati.
+
 1. **`judol_recon`** — ambil header HTTP, IP (dari record A/AAAA), ASN, NS, MX, registrar, sidik jari sertifikat TLS, favicon mmh3, ID pelacak, dan rantai redirect. Ini mengisi `EVID_ACTIVE`, `EVID_FINGERPRINT`, `ADS_*`, dan bahan sinyal klaster.
-2. **`judol_cluster`** — kelompokkan domain lain yang ditemukan (mirror, link alternatif, iklan) memakai sinyal kuat. Tool menolak membentuk klaster yang hanya bersandar sinyal lemah, dan hanya menyimpan klaster yang memuat seed domain.
-3. **`judol_payments`** — ekstrak rekening bank, e-wallet, QRIS/NMID, dan virtual account dari halaman deposit publik. Jalankan pada `/deposit`, `/daftar`, atau `/cara-deposit`, bukan hanya halaman depan.
-4. **`judol_deep`** — 18 probe GET tetap ke path terbuka: `.git`, `.env`, log, sourcemap, directory listing, backup `.sql`, phpMyAdmin, APK. Bukan wordlist, dan tidak menulis apa pun.
-5. **`judol_case`** — isi bagian yang hanya bisa diisi manusia: submission ID, nama tim, kontak, `found_at`, ringkasan, kata kunci promosi yang benar-benar terlihat, nomor tiket abuse, dan `notDone`.
-6. **`judol_dossier`** — hasilkan `dossier.pdf` + `claims.json`, lalu periksa kelayakan. Nomor `evidence_page` dihitung dari tata letak PDF yang benar-benar dihasilkan.
-7. **Submit manual** lewat dashboard. Tool tidak menyubmit apa pun.
+2. **`judol_siblings`** — cari domain saudara berpola nama sama dari daftar blokir publik. Ini satu-satunya cara mendapat anggota klaster tanpa disuapi daftar. Hasilnya **kandidat**, bukan bukti.
+3. **`judol_cluster`** — kelompokkan seed bersama kandidat dari langkah 2 dan mirror dari halaman seed. Tool menolak membentuk klaster yang hanya bersandar sinyal lemah, dan hanya menyimpan klaster yang memuat seed domain.
+4. **`judol_payments`** — ekstrak rekening bank, e-wallet, QRIS/NMID, dan virtual account dari halaman deposit publik. Jalankan pada `/deposit`, `/daftar`, atau `/cara-deposit`, bukan hanya halaman depan.
+5. **`judol_deep`** — 18 probe GET tetap ke path terbuka: `.git`, `.env`, log, sourcemap, directory listing, backup `.sql`, phpMyAdmin, APK. Bukan wordlist, dan tidak menulis apa pun.
+6. **`judol_case`** — isi bagian yang hanya bisa diisi manusia: submission ID, nama tim, kontak, `found_at`, ringkasan, kata kunci promosi yang benar-benar terlihat, nomor tiket abuse, dan `notDone`.
+7. **`judol_dossier`** — hasilkan `dossier.pdf` + `claims.json`, lalu periksa kelayakan. Nomor `evidence_page` dihitung dari tata letak PDF yang benar-benar dihasilkan.
+8. **Submit manual** lewat dashboard. Tool tidak menyubmit apa pun.
 
 `judol_probe`, `judol_normalize`, `judol_harvest`, `judol_import`, `judol_blocklist`, dan `judol_report` tetap ada dan berguna untuk **menyaring kandidat seed**, tetapi ledger di dalamnya bukan bentuk submission. Jangan mengira jumlah entri `valid` di ledger adalah poin lomba.
+
+## Menjalankan seluruh alur dari satu instruksi
+
+Agent bisa menyelesaikan langkah 1-7 sendiri, tetapi ada tiga hal yang **tidak boleh dikarang** dan harus datang dari pengguna:
+
+| Yang dibutuhkan | Dari mana | Kalau tidak ada |
+|---|---|---|
+| `submission_id` | dashboard imphnen | Jangan diisi. `claims.json` dengan id karangan tidak cocok dengan catatan panitia. |
+| API key Netra | dashboard imphnen | `ai_used` kosong dan submission **tidak lengkap** (Bagian 4.2). Jangan mengisi `ai_used` dengan model yang tidak pernah dipanggil — itu bukti palsu dan diskualifikasi. |
+| Screenshot ber-timestamp | tangkapan layar pengguna | Tidak bisa dibuat tool. Wajib, dan screenshot palsu adalah diskualifikasi. |
+
+Saat diminta menjalankan alur, agent sebaiknya: (a) cek `judol_case` lebih dulu untuk melihat apa yang sudah terisi, (b) jalankan langkah 1-5 berurutan tanpa berhenti untuk bertanya, (c) **berhenti dan tanya** hanya untuk tiga hal di tabel itu, (d) setelah nilainya ada, isi lewat `judol_case` lalu jalankan `judol_dossier`.
+
+Satu hal yang harus tetap dijaga: **jangan menurunkan standar bukti karena diminta cepat**. Kalau sebuah klaim tidak punya bukti yang bisa diambil ulang panitia, lebih baik tidak diklaim — poin yang hilang tidak sebanding dengan risiko koreksi dan diskualifikasi.
 
 ## Memilih seed domain
 
