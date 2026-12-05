@@ -380,6 +380,11 @@ Hasil juga menyebut batasnya: favicon hash memakai bentuk base64+newline yang sa
               `favicon mmh3: ${facts.faviconHash ?? "-"}`,
               `sertifikat: ${certificate_ === undefined || certificate_.fingerprint === undefined ? "-" : `${certificate_.fingerprint.slice(0, 17)}… (${certificate_.issuer ?? "-"})`}`,
               `pelacak: ${facts.trackers.map((tracker) => `${tracker.kind}:${tracker.id}`).join(", ") || "-"}`,
+              ...(facts.borrowed === undefined || facts.borrowed.length === 0
+                ? []
+                : [
+                    `TEMPLATE CURIAN: ${facts.borrowed.length} sinyal di atas milik ${facts.borrowed[0]?.owner ?? "pihak ketiga"}, bukan operator. Halaman ini menyalin HTML pihak ketiga, jadi ID pelacak dan faviconnya tidak boleh dipakai sebagai bukti klaster.`,
+                  ]),
               `SAN sertifikat: ${san.length === 0 ? "-" : `${san.length} nama, mis. ${san.slice(0, 6).join(", ")}`}`,
               "",
               `Berkas kasus: ${inspection.key === domain ? domain : `${domain} (dari ${inspection.key})`}`,
@@ -418,6 +423,7 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
 
           const signals: DomainSignals[] = []
           const failures: string[] = []
+          const templateNotes: string[] = []
           for (const domain of keys) {
             const facts = await fingerprint(`https://${domain}/`)
             if ("error" in facts) {
@@ -425,10 +431,27 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
               continue
             }
             const presented = certificate === false ? undefined : await certificateFacts(domain)
+            // Sinyal yang berasal dari template curian dibuang sebelum pengelompokan. Tanpa ini, delapan
+            // situs judol yang memakai template TeePublic yang sama akan tampak "satu operator" hanya karena
+            // ID pelacak dan favicon pemilik template ikut tersalin.
+            const borrowed = new Set((facts.borrowed ?? []).map((entry) => entry.value))
+            const templateOwned = (facts.borrowed?.length ?? 0) > 0
+            const ownTrackers = facts.trackers
+              .map((entry) => `${entry.kind}:${entry.id}`)
+              .filter((value) => !borrowed.has(value))
+            if (templateOwned) {
+              const owner = facts.borrowed?.[0]?.owner ?? "pihak ketiga"
+              templateNotes.push(
+                `${domain}: ${facts.borrowed?.length ?? 0} sinyal berasal dari template ${owner} dan tidak dipakai untuk klaster (${(facts.borrowed ?? []).map((entry) => entry.value).slice(0, 3).join(", ")}).`,
+              )
+            }
             signals.push({
               domain,
-              ...(facts.faviconHash === undefined ? {} : { favicon: facts.faviconHash }),
-              ...(facts.trackers.length === 0 ? {} : { trackers: facts.trackers.map((entry) => `${entry.kind}:${entry.id}`) }),
+              // Favicon ikut dibuang bila halaman terbukti menyalin template: berkas ikon itu milik template,
+              // dan pada data nyata dua situs judol berbeda memakai ikon yang byte-nya identik karena
+              // menyalin halaman yang sama.
+              ...(facts.faviconHash === undefined || templateOwned ? {} : { favicon: facts.faviconHash }),
+              ...(ownTrackers.length === 0 ? {} : { trackers: ownTrackers }),
               ...(presented?.fingerprint === undefined ? {} : { certificate: presented.fingerprint }),
               ...(facts.title === undefined ? {} : { content: facts.title }),
               ...(namePatternOf(domain) === undefined ? {} : { namePattern: namePatternOf(domain) }),
@@ -445,17 +468,41 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
           const owned = seedDomain === undefined ? undefined : usable.find((pair) => pair.entry.domains.includes(seedDomain))
           if (seedDomain !== undefined && owned !== undefined) {
             const caseFile = (await loadCase(directory, seedDomain)) ?? newCase(seedDomain)
+            // Sinyal bersama dikelompokkan per (kelas, nilai). Inilah yang dipakai dossier dan penghitung
+            // KLASTER_*: dua domain yang berbagi GTM yang sama membentuk satu sinyal, bukan dua.
+            const shared = [
+              ...new Map(
+                owned.entry.edges.map((edge) => [
+                  `${edge.signal}\u0000${edge.value}`,
+                  { signal: edge.signal, value: edge.value, domains: [] as string[] },
+                ]),
+              ).values(),
+            ].map((entry) => ({
+              ...entry,
+              domains: owned.entry.edges
+                .filter((edge) => edge.signal === entry.signal && edge.value === entry.value)
+                .flatMap((edge) => [edge.a, edge.b])
+                .filter((domain, index, list) => list.indexOf(domain) === index)
+                .toSorted(),
+            }))
             caseFile.cluster = {
-              domains: owned.entry.domains.map((domain) => ({
-                domain,
-                ...(signals.find((entry) => entry.domain === domain)?.favicon === undefined
-                  ? {}
-                  : { favicon: signals.find((entry) => entry.domain === domain)?.favicon }),
-                ...(signals.find((entry) => entry.domain === domain)?.trackers?.[0] === undefined
-                  ? {}
-                  : { tracker: signals.find((entry) => entry.domain === domain)?.trackers?.[0] }),
-                classes: owned.entry.classes,
-              })),
+              domains: owned.entry.domains.map((domain) => {
+                const signal = signals.find((entry) => entry.domain === domain)
+                // Kelas sinyal per domain dihitung dari sisi graf yang menyentuh domain itu saja, supaya
+                // domain yang hanya berbagi satu sinyal tidak ikut diklaim berbagi sinyal lain.
+                const classes = [
+                  ...new Set(
+                    owned.entry.edges.filter((edge) => edge.a === domain || edge.b === domain).map((edge) => edge.signal),
+                  ),
+                ].toSorted()
+                return {
+                  domain,
+                  ...(signal?.favicon === undefined ? {} : { favicon: signal.favicon }),
+                  ...(signal?.trackers?.[0] === undefined ? {} : { tracker: signal.trackers[0] }),
+                  classes,
+                }
+              }),
+              shared,
               nameservers: owned.entry.edges
                 .filter((edge) => edge.signal === "nameserver")
                 .flatMap((edge) => edge.value.split(","))
@@ -473,6 +520,14 @@ Keluaran menyebut kode klaster yang layak (SIG1/SIG2/KLASTER_3/KLASTER_10) beser
             content: [
               `${keys.length} domain diperiksa · ${clusters.length} kelompok terdeteksi · ${usable.length} klaster sah.`,
               ...(failures.length === 0 ? [] : ["", "Gagal diambil:", ...failures.map((item) => `- ${item}`)]),
+              ...(templateNotes.length === 0
+                ? []
+                : [
+                    "",
+                    "PERINGATAN: sinyal dari template pihak ketiga dibuang sebelum pengelompokan.",
+                    "Situs judol sering menyalin mentah HTML toko online, sehingga ID pelacak dan favicon pemilik template ikut tersalin. Dua situs dengan template sama bukan satu operator.",
+                    ...templateNotes.map((note) => `- ${note}`),
+                  ]),
               "",
               ...(usable.length === 0
                 ? [

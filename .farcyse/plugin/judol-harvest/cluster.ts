@@ -232,13 +232,4 @@ export function namePatternOf(domain: string) {
 }
 
 /** Normalisasi nama domain ke eTLD+1 sederhana, supaya subdomain tidak dihitung sebagai temuan terpisah. */
-export function registeredDomain(host: string) {
-  const labels = host.toLowerCase().replace(/^www\./u, "").split(".")
-  if (labels.length <= 2) return labels.join(".")
-  // Dua label terakhir cukup untuk TLD umum; daftar suffix berlapis (co.id, ac.id) ditangani di sini karena
-  // perpustakaan PSL penuh terlalu berat untuk satu kebutuhan ini.
-  const twoLevel = new Set(["co", "ac", "or", "go", "web", "my", "sch"])
-  const tail = labels.at(-2) ?? ""
-  const take = twoLevel.has(tail) ? 3 : 2
-  return labels.slice(-take).join(".")
-}
+export { registeredDomain } from "./domain.js"

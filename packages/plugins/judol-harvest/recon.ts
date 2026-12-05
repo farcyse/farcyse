@@ -10,6 +10,7 @@
 
 import { Resolver } from "node:dns/promises"
 import { connect } from "node:tls"
+import { registeredDomain } from "./domain.js"
 
 export type Fingerprint = {
   readonly url: string
@@ -25,6 +26,23 @@ export type Fingerprint = {
   readonly redirects: readonly string[]
   readonly title?: string
   readonly generator?: string
+  /**
+   * Sinyal yang berasal dari template pihak ketiga yang dipakai ulang, bukan dipasang operator.
+   *
+   * Banyak situs judol menyalin mentah HTML sebuah toko online (TeePublic paling sering) lalu mengganti
+   * judul dan teksnya. Halaman seperti itu membawa ID pelacak dan favicon milik pemilik template, sehingga
+   * dua situs judol yang memakai template sama akan tampak "satu operator" padahal tidak ada hubungan apa
+   * pun. Sinyal-sinyal ini harus dibuang sebelum klaster dihitung.
+   */
+  readonly borrowed?: readonly BorrowedSignal[]
+}
+
+/** Sinyal yang terdeteksi berasal dari template, beserta asal template itu. */
+export type BorrowedSignal = {
+  readonly kind: "tracker" | "favicon" | "asset"
+  readonly value: string
+  /** Domain pemilik template, misalnya teepublic.com. */
+  readonly owner: string
 }
 
 export type Tracker = {
@@ -108,6 +126,7 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
   const server = response.headers.get("server") ?? undefined
   const poweredBy = response.headers.get("x-powered-by") ?? undefined
   const favicon = await faviconHashOf(response.url || target, html, timeoutMs)
+  const borrowed = borrowedSignalsIn(response.url || target, html, trackersIn(html))
 
   return {
     url: target,
@@ -121,7 +140,50 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
     redirects: response.redirected ? [target, response.url] : [],
     ...(titleOf(html) === undefined ? {} : { title: titleOf(html) }),
     ...(generatorOf(html) === undefined ? {} : { generator: generatorOf(html) }),
+    ...(borrowed.length === 0 ? {} : { borrowed }),
   }
+}
+
+/**
+ * Situs judol sering menyalin mentah HTML toko online lalu mengganti judulnya. Halaman hasil salinan masih
+ * membawa ID pelacak, favicon, dan aset milik pemilik template — pada `agb77.org`, ketiga ID pelacak yang
+ * terlihat (GTM-KL7BC3L, GTM-MVDRFFD, UA-39467830-1) ternyata milik teepublic.com, dan 482 rujukan ke
+ * teepublic ada di HTML-nya.
+ *
+ * Sinyal itu berbahaya untuk klaster: delapan situs judol yang memakai template yang sama akan tampak
+ * "satu operator" padahal hanya template-nya yang sama. Karena itu asalnya dideteksi di sini dan sinyalnya
+ * dibuang sebelum pengelompokan, bukan dibiarkan lolos lalu gugur saat audit.
+ *
+ * Deteksi sengaja berbasis bukti yang bisa diperiksa ulang: jumlah rujukan ke domain pemilik template, bukan
+ * tebakan dari tampilan.
+ */
+function borrowedSignalsIn(pageUrl: string, html: string, trackers: readonly Tracker[]) {
+  const lower = html.toLowerCase()
+  // Ambil domain pihak ketiga yang paling sering dirujuk di HTML. Subdomain dilipat ke domain terdaftar
+  // supaya `static.teepublic.com` dan `assets.teepublic.com` dihitung sebagai satu pemilik template.
+  const hosts = new Map<string, number>()
+  for (const match of lower.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)) {
+    const host = registeredDomain((match[1] as string).replace(/^www\./u, ""))
+    hosts.set(host, (hosts.get(host) ?? 0) + 1)
+  }
+  const own = registeredDomain(new URL(pageUrl).hostname.replace(/^www\./u, ""))
+  // Namespace XML/SVG muncul puluhan kali di setiap halaman yang memuat ikon inline. Itu bukan template,
+  // dan pada uji pertama `w3.org` sempat dilaporkan sebagai pemilik template.
+  const namespace = new Set(["w3.org", "purl.org", "schema.org", "xmlns.com", "ogp.me"])
+  const templateHosts = [...hosts.entries()]
+    .filter(([host, count]) => count >= 20 && host !== own && !namespace.has(host))
+    .toSorted((a, b) => b[1] - a[1])
+  const borrowed: BorrowedSignal[] = []
+  for (const [host, count] of templateHosts) borrowed.push({ kind: "asset", value: `${count} rujukan ke ${host}`, owner: host })
+
+  // ID pelacak yang sama dengan pemilik template tidak bisa dibedakan dari sini tanpa memeriksa pemiliknya.
+  // Yang bisa dipastikan: bila halaman menyalin aset sebuah template, ID pelacaknya ikut disalin.
+  const templateHost = templateHosts[0]?.[0]
+  if (templateHost !== undefined)
+    for (const tracker of trackers)
+      borrowed.push({ kind: "tracker", value: `${tracker.kind}:${tracker.id}`, owner: templateHost })
+
+  return borrowed
 }
 
 function cdnOf(server: string) {

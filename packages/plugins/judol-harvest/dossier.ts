@@ -30,7 +30,20 @@ export type ClusterRow = {
   readonly domain: string
   readonly favicon?: string
   readonly tracker?: string
+  /**
+   * Kelas sinyal yang benar-benar dibagi domain INI dengan anggota lain, bukan kelas klaster secara
+   * keseluruhan. Bedanya penting: pada klaster delapan domain, `ceritoto18.com` hanya berbagi GTM ID dan
+   * favicon-nya berbeda, jadi menuliskan "favicon, tracker" di barisnya adalah klaim yang salah dan akan
+   * gugur saat audit.
+   */
   readonly classes: readonly SignalClass[]
+}
+
+/** Satu nilai sinyal yang dipakai bersama, beserta domain yang memakainya. */
+export type SharedSignal = {
+  readonly signal: SignalClass
+  readonly value: string
+  readonly domains: readonly string[]
 }
 
 export type ActionRow = {
@@ -87,6 +100,11 @@ export type CaseFile = {
   }
   cluster?: {
     readonly domains: readonly ClusterRow[]
+    /**
+     * Nilai sinyal yang benar-benar dipakai bersama, misalnya `favicon = -1016488670` oleh dua domain.
+     * Tanpa ini, dossier hanya menyebut nama kelas sinyal, dan panitia tidak bisa memeriksa nilainya.
+     */
+    readonly shared?: readonly SharedSignal[]
     readonly san?: readonly string[]
     readonly nameservers?: readonly string[]
     readonly originIp?: string
@@ -220,14 +238,28 @@ export function claimsOf(file: CaseFile, pages: Record<string, number>): Claim[]
 /**
  * Kode klaster yang layak diklaim, dihitung ulang dari isi kasus. Tidak disimpan, supaya berkas kasus lama
  * tidak bisa mengklaim klaster yang aturannya sudah berubah.
+ *
+ * Yang dihitung adalah sinyal yang BENAR-BENAR DIBAGI, bukan sinyal yang dimiliki masing-masing domain.
+ * Perbedaan ini bukan detail: pada satu klaster delapan domain, setiap domain punya favicon dan ID pelacak,
+ * tetapi hanya dua yang berbagi favicon dan enam hanya berbagi GTM. Menghitung kelas milik masing-masing
+ * domain akan memberi KLASTER_SIG2 pada klaster yang sebenarnya hanya punya satu kelas bersama — klaim yang
+ * gugur saat audit.
  */
 function clusterCodesOf(file: CaseFile) {
   if (file.cluster === undefined) return []
   const rows = file.cluster.domains
+  // Sumber kebenaran adalah daftar sinyal bersama bila ada. Berkas kasus lama belum menyimpannya, jadi
+  // `classes` per baris dipakai sebagai cadangan — dan itu hanya benar bila semua baris menyebut kelas yang
+  // sama, yang diperiksa di bawah.
+  const sharedSignals: readonly SignalClass[] =
+    file.cluster.shared === undefined
+      ? rows.length === 0
+        ? []
+        : rows[0]!.classes.filter((signal) => rows.every((row) => row.classes.includes(signal)))
+      : file.cluster.shared.map((entry) => entry.signal)
   const strong = new Set<SignalClass>()
-  for (const row of rows)
-    for (const signal of row.classes)
-      if (signal !== "nameserver" && signal !== "ip" && signal !== "asn") strong.add(signal)
+  for (const signal of sharedSignals)
+    if (signal !== "nameserver" && signal !== "ip" && signal !== "asn") strong.add(signal)
   return [
     ...(strong.size >= 1 ? ["KLASTER_SIG1"] : []),
     ...(strong.size >= 2 ? ["KLASTER_SIG2"] : []),
@@ -581,10 +613,18 @@ function layout(file: CaseFile, json: ClaimsFile) {
       { size: 9, color: muted },
     )
     layout.table(
-      ["Domain", "Favicon mmh3", "Tracker", "Kelas sinyal"],
+      ["Domain", "Favicon mmh3", "Tracker", "Sinyal yang dibagi"],
       file.cluster.domains.map((row) => [row.domain, row.favicon ?? "-", row.tracker ?? "-", row.classes.join(", ")]),
       [150, 78, 108, contentWidth - 336],
     )
+    if ((file.cluster.shared?.length ?? 0) > 0) {
+      layout.paragraph("Nilai sinyal yang benar-benar dipakai bersama oleh domain-domain di atas:", { size: 9 })
+      layout.table(
+        ["Kelas", "Nilai", "Dipakai oleh"],
+        (file.cluster.shared ?? []).map((entry) => [entry.signal, entry.value, `${entry.domains.length} domain: ${entry.domains.join(", ")}`]),
+        [70, 130, contentWidth - 200],
+      )
+    }
     layout.table(
       ["Sinyal", "Nilai"],
       [
