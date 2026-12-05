@@ -24,6 +24,8 @@ export type Fingerprint = {
   readonly faviconHash?: string
   readonly trackers: readonly Tracker[]
   readonly redirects: readonly string[]
+  /** Halaman lebih besar dari batas baca, jadi bagian akhir dokumen tidak diperiksa. */
+  readonly truncated?: boolean
   readonly title?: string
   readonly generator?: string
   /**
@@ -122,6 +124,14 @@ export function trackersIn(html: string): Tracker[] {
   return [...found.values()]
 }
 
+/**
+ * Batas baca HTML. Situs judol modern sering berupa satu halaman 2 MB dengan seluruh skrip analitik di bagian
+ * akhir dokumen; batas 300 KB memotong halaman seperti itu sebelum ID pelacaknya muncul, sehingga pelacak
+ * hilang tanpa jejak dan klaim ADS serta sinyal klaster ikut hilang. 8 MB cukup untuk hampir semua halaman, dan
+ * `truncated` dilaporkan supaya pemotongan tidak pernah lagi diam-diam.
+ */
+const maxHtmlBytes = 8_000_000
+
 export async function fingerprint(target: string, options: { readonly timeoutMs?: number } = {}): Promise<Fingerprint | { error: string }> {
   const timeoutMs = options.timeoutMs ?? 15_000
   const response = await fetch(target, {
@@ -131,7 +141,7 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
   }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
   if (response instanceof Error) return { error: response.message }
 
-  const html = await readCapped(response, 300_000)
+  const { text: html, truncated } = await readCapped(response, maxHtmlBytes)
   const server = response.headers.get("server") ?? undefined
   const poweredBy = response.headers.get("x-powered-by") ?? undefined
   const favicon = await faviconHashOf(response.url || target, html, timeoutMs)
@@ -150,6 +160,9 @@ export async function fingerprint(target: string, options: { readonly timeoutMs?
     ...(titleOf(html) === undefined ? {} : { title: titleOf(html) }),
     ...(generatorOf(html) === undefined ? {} : { generator: generatorOf(html) }),
     ...(borrowed.length === 0 ? {} : { borrowed }),
+    // Halaman yang terpotong bisa kehilangan pelacak di bagian akhir dokumen. Dilaporkan supaya hasil kosong
+    // tidak disalahartikan sebagai "situs ini tidak memasang pelacak".
+    ...(truncated ? { truncated: true } : {}),
   }
 }
 
@@ -256,7 +269,7 @@ async function ownerPageHtml(host: string, timeoutMs: number) {
     signal: AbortSignal.timeout(timeoutMs),
     headers: { "User-Agent": "Mozilla/5.0 (compatible; farcyse-judol-check/1.0)" },
   })
-    .then((response) => (response.ok ? readCapped(response, 300_000) : undefined))
+    .then((response) => (response.ok ? readCapped(response, maxHtmlBytes).then((result) => result.text) : undefined))
     .catch(() => undefined)
   ownerPages.set(host, html)
   return html
@@ -310,7 +323,7 @@ async function faviconHashOf(pageUrl: string, html: string, timeoutMs: number) {
 }
 
 async function readCapped(response: Response, limit: number) {
-  if (response.body === null) return ""
+  if (response.body === null) return { text: "", truncated: false }
   const reader = response.body.getReader()
   const chunks: Buffer[] = []
   let total = 0
@@ -322,10 +335,10 @@ async function readCapped(response: Response, limit: number) {
     total += value.byteLength
     if (total >= limit) {
       await reader.cancel().catch(() => {})
-      break
+      return { text: new TextDecoder().decode(Buffer.concat(chunks)), truncated: true }
     }
   }
-  return new TextDecoder().decode(Buffer.concat(chunks))
+  return { text: new TextDecoder().decode(Buffer.concat(chunks)), truncated: false }
 }
 
 /**
